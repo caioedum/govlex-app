@@ -110,3 +110,13 @@ class DossierTest(unittest.TestCase):
         text = "".join(p.extract_text() for p in pdf.pages)
         for expected in ("PEDIR REVISÃO", "Revisor de emissão", "Ana Revisora", "f" * 64):
             self.assertIn(expected, text)
+
+    def test_qsa_accent_difference_requires_identity_review(self):
+        context = dict(company=CNPJ, verdict="APTO", date="2026-03-02", draft=None,
+                       conflicts=[], evidence=[])
+        docs = [{"status": "ready", "facts": [dict(kind="appointment", company=CNPJ, effectiveOn="2020-01-01",
+                                                admins=["João Costa"], source={})]}]
+        public = dict(status="available", admins=["JOAO  COSTA"])
+        result = dossier_context(context, docs, public)
+        self.assertEqual(result["verdict"], "PEDIR REVISÃO")
+        self.assertIn("grafia divergente, confirmar identidade", result["conflicts"][0])

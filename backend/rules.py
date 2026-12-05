@@ -7,8 +7,18 @@ def proxy_key(value):
 
 
 def name_key(value):
-    return " ".join("".join(c for c in unicodedata.normalize("NFKD", value.casefold())
-                            if not unicodedata.combining(c)).split())
+    return " ".join(unicodedata.normalize("NFC", value.lower()).split())
+
+
+def without_accents(value, form="NFD"):
+    return "".join(c for c in unicodedata.normalize(form, value) if not unicodedata.combining(c))
+
+
+def accent_variant(left, right):
+    return left != right and without_accents(left) == without_accents(right)
+
+
+NAME_CONFLICT = "grafia divergente, confirmar identidade"
 
 
 def admin_keys(fact):
@@ -75,20 +85,31 @@ def evaluate(documents, company, case_id, on):
             f for f in appointments if f["effectiveOn"] == appointments[-1]["effectiveOn"]
         ]
         cite(*current)
-        if len({admin_keys(f) for f in current}) != 1:
-            conflicts.append("Documentos da mesma vigência divergem sobre a administração.")
+        compositions = {admin_keys(f) for f in current}
+        if len(compositions) != 1:
+            unaccented = {frozenset(map(without_accents, names)) for names in compositions}
+            message = "Documentos da mesma vigência divergem sobre a administração"
+            conflicts.append(f"{message}: {NAME_CONFLICT}." if len(unaccented) == 1 else message + ".")
+    signer = name_key(draft["signer"])
     proxies = [
-        f for f in facts if f["kind"] == "proxy" and name_key(f["delegate"]) == name_key(draft["signer"])
+        f for f in facts if f["kind"] == "proxy" and name_key(f["delegate"]) == signer
     ]
-    if not proxies:
+    spelling_variants = [
+        f for f in facts if f["kind"] == "proxy" and accent_variant(name_key(f["delegate"]), signer)
+    ]
+    if spelling_variants:
+        cite(*spelling_variants)
+        conflicts.append(f"Signatário da minuta e outorgado: {NAME_CONFLICT}.")
+    elif not proxies:
         gaps.append("Nenhuma procuração foi localizada para o signatário da minuta.")
     if gaps or conflicts:
         cite(*proxies)
         return finish()
 
-    review, blocked, candidate_gaps = [], [], []
+    review, blocked, candidate_gaps, identity_conflicts = [], [], [], []
     base_evidence = evidence.copy()
     rejected_evidence = {}
+    valid_evidence = None
     for proxy in proxies:
         rejected_evidence.update(evidence)
         evidence = base_evidence.copy()
@@ -97,6 +118,9 @@ def evaluate(documents, company, case_id, on):
         if any(proxy_values(f) != proxy_values(proxy) for f in versions):
             cite(*versions)
             review.append(f'{proxy["proxyId"]}: documentos divergem sobre a mesma procuração.')
+            if any(accent_variant(name_key(f["grantor"]), name_key(proxy["grantor"]))
+                   for f in versions):
+                identity_conflicts.append(f'{proxy["proxyId"]}: outorgante com {NAME_CONFLICT}.')
             continue
         if not proxy["effectiveOn"] <= on <= proxy["expiresOn"]:
             review.append(f'{proxy["proxyId"]}: procuração fora da vigência na data do ato.')
@@ -118,10 +142,16 @@ def evaluate(documents, company, case_id, on):
         ]
         cite(*inception)
         grantor = name_key(proxy["grantor"])
-        if len({admin_keys(f) for f in inception}) != 1 or grantor not in admin_keys(inception[0]):
+        grant_admins = {admin_keys(f) for f in inception}
+        current_admins = admin_keys(current[0])
+        if any(grantor not in names and any(accent_variant(grantor, name) for name in names)
+               for names in (*grant_admins, current_admins)):
+            identity_conflicts.append(f'{proxy["proxyId"]}: outorgante e administração com {NAME_CONFLICT}.')
+            continue
+        if len(grant_admins) != 1 or grantor not in admin_keys(inception[0]):
             review.append(f'{proxy["proxyId"]}: outorgante não demonstrado na administração na data da outorga.')
             continue
-        if grantor not in admin_keys(current[0]):
+        if grantor not in current_admins:
             review.append(f'{proxy["proxyId"]}: outorgante não consta na administração vigente; confirme se os poderes subsistem.')
             continue
         if draft["act"] not in proxy["acts"]:
@@ -131,9 +161,13 @@ def evaluate(documents, company, case_id, on):
             value = f'{proxy["limitCents"] / 100:,.2f}'.translate(str.maketrans(",.", ".,"))
             blocked.append(f'{proxy["proxyId"]}: valor da minuta excede o limite de R$ {value}.')
             continue
-        return finish("APTO")
+        if valid_evidence is None:
+            valid_evidence = evidence.copy()
 
+    if valid_evidence is not None and not identity_conflicts:
+        evidence = valid_evidence
+        return finish("APTO")
     evidence = rejected_evidence | evidence
     gaps.extend(dict.fromkeys(candidate_gaps))
-    conflicts.extend(dict.fromkeys(review + blocked))
-    return finish("BLOQUEAR" if blocked and not review and not gaps else "PEDIR REVISÃO")
+    conflicts.extend(dict.fromkeys(identity_conflicts + review + blocked))
+    return finish("BLOQUEAR" if blocked and not (identity_conflicts or review or gaps) else "PEDIR REVISÃO")

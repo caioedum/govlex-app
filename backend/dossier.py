@@ -7,7 +7,7 @@ from textwrap import wrap
 from urllib.request import Request, urlopen
 
 from .intelligence import normalized, verified_facts
-from .rules import name_key, proxy_key
+from .rules import NAME_CONFLICT, accent_variant, name_key, proxy_key, without_accents
 
 DOCUMENT_KINDS = {
     "contrato_social": {"appointment"},
@@ -15,6 +15,10 @@ DOCUMENT_KINDS = {
     "procuracao": {"proxy", "revocation"},
     "minuta": {"draft"},
 }
+
+
+def term_key(value):
+    return normalized(without_accents(value.casefold(), "NFKD"))
 
 
 def cnpj(value):
@@ -46,10 +50,10 @@ def dossier_facts(raw, pages, source, document_type, company):
             if field in fact:
                 fact[field] = normalized(fact[field])
         if "act" in fact:
-            fact["act"] = name_key(fact["act"])
+            fact["act"] = term_key(fact["act"])
         for field in ("admins", "acts"):
             if field in fact:
-                fact[field] = [normalized(v) if field == "admins" else name_key(v) for v in fact[field]]
+                fact[field] = [normalized(v) if field == "admins" else term_key(v) for v in fact[field]]
         if fact["kind"] == "draft":
             # The case ID identifies the precise PDF, even when no reference appears in the text.
             fact["caseId"] = source["docId"]
@@ -83,7 +87,7 @@ def public_qsa(store, company, fetch=urlopen, clock=time.time):
             raise ValueError("Resposta QSA incompatível.")
         admins = sorted({
             s["nome_socio"] for s in data["qsa"]
-            if "administrador" in name_key(s.get("qualificacao_socio") or "")
+            if "administrador" in term_key(s.get("qualificacao_socio") or "")
             and isinstance(s.get("nome_socio"), str) and s["nome_socio"].strip()
         })
         source.update(status="available", admins=admins, sha256=hashlib.sha256(raw).hexdigest())
@@ -98,8 +102,9 @@ def dossier_context(result, documents, public):
     on = result["date"]
     company = result["company"]
     facts = [f for d in documents if d["status"] == "ready" for f in d["facts"] if f["company"] == company]
-    signer = (result["draft"] or {}).get("signer")
-    proxies = [f for f in facts if signer and f["kind"] == "proxy" and name_key(f["delegate"]) == name_key(signer)]
+    signer = name_key((result["draft"] or {}).get("signer", ""))
+    proxies = [f for f in facts if signer and f["kind"] == "proxy"
+               and (name_key(f["delegate"]) == signer or accent_variant(name_key(f["delegate"]), signer))]
     proxy_ids = {proxy_key(p["proxyId"]) for p in proxies}
     events = [{"date": on, "type": "ato", "label": "Data do ato em análise"}]
 
@@ -123,11 +128,13 @@ def dossier_context(result, documents, public):
         admins = {name_key(n) for a in current if a["effectiveOn"] == latest for n in a["admins"]}
         qsa = {name_key(n) for n in public["admins"]}
         if admins != qsa:
-            result["conflicts"].append("O QSA consultado hoje diverge da administração societária vigente hoje. Confirme a atualização cadastral e a representação.")
+            accent_only = set(map(without_accents, admins)) == set(map(without_accents, qsa))
+            result["conflicts"].append(f"QSA e administração societária: {NAME_CONFLICT}." if accent_only else
+                                       "O QSA consultado hoje diverge da administração societária vigente hoje. Confirme a atualização cadastral e a representação.")
             for a in current:
                 if a["effectiveOn"] == latest and a["source"] not in result["evidence"]:
                     result["evidence"].append(dict(a["source"]))
-            if result["verdict"] == "APTO":
+            if accent_only or result["verdict"] == "APTO":
                 result["verdict"] = "PEDIR REVISÃO"
     return result
 

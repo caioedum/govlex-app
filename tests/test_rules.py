@@ -93,9 +93,28 @@ class RulesTest(unittest.TestCase):
         self.assertIn("Nenhuma procuração", self.evaluate()["gaps"][0])
 
     def test_person_name_comparison_preserves_display_and_ignores_formatting(self):
-        self.admin["facts"][0]["admins"] = [" RAÚL   MENEZES "]
-        self.proxy["facts"][0].update(grantor="Raul Menezes", delegate="  HELÉNA COSTA")
+        self.admin["facts"][0]["admins"] = [" RAUL   MENEZES "]
+        self.proxy["facts"][0].update(grantor="Raul Menezes", delegate="  HELENA COSTA")
         duplicate = record("contrato-social.pdf")
         result = self.evaluate([duplicate, *self.initial])
         self.assertEqual(result["verdict"], "APTO")
         self.assertEqual(result["draft"]["signer"], "Helena Costa")
+
+    def test_signer_accent_difference_is_a_conflict_with_evidence(self):
+        self.draft["facts"][0]["signer"] = "João Costa"
+        self.proxy["facts"][0]["delegate"] = " JOAO  COSTA "
+        result = self.evaluate()
+        self.assertEqual(result["verdict"], "PEDIR REVISÃO")
+        self.assertIn("grafia divergente, confirmar identidade", result["conflicts"][0])
+        self.assertIn("procuracao.pdf", {e["docId"] for e in result["evidence"]})
+        self.proxy["facts"][0]["delegate"] = " JOA\u0303O  COSTA "
+        self.assertEqual(self.evaluate()["verdict"], "APTO")
+
+    def test_grantor_accent_difference_is_a_conflict(self):
+        variant = record("procuracao.pdf")
+        variant["facts"][0].update(grantor="Raúl Menezes", proxyId="P-018")
+        variant["facts"][0]["source"]["docId"] = "variant.pdf"
+        result = self.evaluate([*self.initial, variant])
+        self.assertEqual(result["verdict"], "PEDIR REVISÃO")
+        self.assertIn("grafia divergente, confirmar identidade", result["conflicts"][0])
+        self.assertIn("variant.pdf", {e["docId"] for e in result["evidence"]})
