@@ -169,12 +169,12 @@ def report_pdf(context, reviewer, issued):
     objects = [b"<< /Type /Catalog /Pages 2 0 R >>",
                f"<< /Type /Pages /Count {len(batches)} /Kids [{kids}] >>".encode(),
                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-               b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>"]
+               b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"]
     for i, batch in enumerate(batches):
         title = "Laudo de verificação".encode("cp1252").hex().encode()
         stream = (b"0.08 0.14 0.22 rg BT /F1 9 Tf 48 801 Td (GOVLEX PODERES) Tj ET\n"
                   b"BT /F2 22 Tf 48 773 Td <" + title + b"> Tj ET\n"
-                  b"0.65 0.53 0.32 RG 48 759 m 547 759 l S\n"
+                  b"0.22 0.30 0.72 RG 48 759 m 547 759 l S\n"
                   b"0.13 0.17 0.23 rg BT /F1 10 Tf 13 TL 48 738 Td\n")
         for line in batch:
             stream += b"<" + line.encode("cp1252", "replace").hex().encode() + b"> Tj T*\n"

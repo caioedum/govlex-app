@@ -320,20 +320,29 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
         {session && <button className="button subtle" disabled={!!busy} onClick={reset}><ArrowLeft size={15} /> Novo dossiê</button>}</div>
       {error && <div className="alert" role="alert"><CircleAlert size={17} /> {error}</div>}
       {busy && <div className="busy" role="status">{busy}…</div>}
-      {!session ? <form className="card product-card create-dossier" onSubmit={e => { e.preventDefault(); void create(); }}>
+      {!session ? <div className="onboarding"><form className="card product-card create-dossier" onSubmit={e => { e.preventDefault(); void create(); }}>
         <div className="section-head"><span className="square"><Layers3 size={19} /></span><div><h2>Novo dossiê</h2><p>Identifique a empresa representada nesta verificação.</p></div></div>
         <label>Nome do dossiê<input required minLength={2} maxLength={100} placeholder="Ex.: Fornecimento de equipamentos" value={label} onChange={e => setLabel(e.target.value)} /></label>
         <label>CNPJ<input inputMode="numeric" required placeholder="00.000.000/0000-00" value={company} onChange={e => setCompany(e.target.value)} /></label>
         <button className="button primary" disabled={!!busy}>Criar dossiê <ArrowRight size={15} /></button>
         <p className="support">Ambiente de demonstração sem login. Não envie documentos com dados pessoais ou informações sigilosas.</p>
-      </form> : <>
+      </form>
+      <aside className="card workflow-card" aria-labelledby="workflow-heading">
+        <div className="section-label"><ShieldCheck size={15} /> FLUXO DE VERIFICAÇÃO</div>
+        <h2 id="workflow-heading">Como funciona</h2>
+        <ol>
+          <li><span className="workflow-step" aria-hidden="true">01</span><div><strong>Reúna os documentos</strong><p>Anexe a minuta, o contrato social, as alterações e as procurações aplicáveis.</p></div></li>
+          <li><span className="workflow-step" aria-hidden="true">02</span><div><strong>Revise os fatos extraídos</strong><p>Confira cada informação no trecho e na página de origem antes de confirmar.</p></div></li>
+          <li><span className="workflow-step" aria-hidden="true">03</span><div><strong>Verifique os poderes</strong><p>Consulte o resultado, as evidências e a linha do tempo. Exporte o laudo em PDF.</p></div></li>
+        </ol>
+      </aside></div> : <>
         <div className="layout">
           <section className="card product-card">
             <div className="section-label"><Layers3 size={15} /> ACERVO DO DOSSIÊ</div>
             <h2>Documentos e revisão</h2>
             <div className={drag ? 'dropzone dragging' : 'dropzone'} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
               onDrop={e => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}>
-              <Upload size={20} /><div><strong>Arraste seus PDFs aqui</strong><p>Contrato social, alterações, procurações e minutas · até 2 MB cada</p></div>
+              <span className="square" aria-hidden="true"><Upload size={20} /></span><div><strong>Arraste seus PDFs aqui</strong><p>Contrato social, alterações, procurações e minutas · até 2 MB cada</p></div>
               <button className="button subtle" disabled={!!busy} onClick={() => pick.current?.click()}>Selecionar PDFs</button>
               <input hidden ref={pick} type="file" multiple accept=".pdf,application/pdf" onChange={e => { upload(e.target.files); e.target.value = ''; }} />
             </div>
@@ -350,7 +359,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
               <div className="change-actions"><button className="button primary" disabled={!!busy}>Confirmar descarte</button>
                 <button className="button subtle" type="button" disabled={!!busy} onClick={() => setDiscarding(undefined)}>Cancelar</button></div>
             </form>}
-            {!documents.length && <p className="support">Nenhum documento anexado. Os fatos só entram no motor após revisão humana.</p>}
+            {!documents.length && <div className="empty-documents"><FileText size={16} aria-hidden="true" /><div><strong>Nenhum documento anexado</strong><p>Após o envio, revise os fatos extraídos para usá-los na verificação.</p></div></div>}
           </section>
           <div className="evidence-col"><RegistryCard registry={registry} />
             <section className="card product-card"><div className="section-label"><History size={15} /> TRILHA DE AUDITORIA</div>
