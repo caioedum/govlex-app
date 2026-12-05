@@ -8,6 +8,7 @@ from textwrap import wrap
 from urllib.request import Request, urlopen
 
 from .intelligence import normalized, verified_facts
+from .rules import proxy_key
 
 DOCUMENT_KINDS = {
     "contrato_social": {"appointment"},
@@ -40,6 +41,8 @@ def dossier_facts(raw, pages, source, document_type, company):
             raise ValueError("O CNPJ extraído não é o CNPJ deste dossiê.")
         if fact["kind"] not in DOCUMENT_KINDS[document_type]:
             raise ValueError("O fato não corresponde ao tipo do documento.")
+        if "proxyId" in fact:
+            fact["proxyId"] = proxy_key(fact["proxyId"])
         for field in ("signer", "grantor", "delegate", "act"):
             if field in fact:
                 fact[field] = normalized(fact[field])
@@ -102,7 +105,7 @@ def dossier_context(result, documents, public):
     facts = [f for d in documents if d["status"] == "ready" for f in d["facts"] if f["company"] == company]
     signer = (result["draft"] or {}).get("signer")
     proxies = [f for f in facts if f["kind"] == "proxy" and f["delegate"] == signer]
-    proxy_ids = {p["proxyId"] for p in proxies}
+    proxy_ids = {proxy_key(p["proxyId"]) for p in proxies}
     events = [{"date": on, "type": "ato", "label": "Data do ato em análise"}]
 
     def event(fact, date_field, category, label):
@@ -115,7 +118,7 @@ def dossier_context(result, documents, public):
         event(fact, "effectiveOn", "procuração", "Início da procuração " + fact["proxyId"])
         event(fact, "expiresOn", "procuração", "Último dia de vigência: " + fact["proxyId"])
     for fact in facts:
-        if fact["kind"] == "revocation" and fact["proxyId"] in proxy_ids:
+        if fact["kind"] == "revocation" and proxy_key(fact["proxyId"]) in proxy_ids:
             event(fact, "effectiveOn", "revogação", "Revogação: " + fact["proxyId"])
     result["timeline"] = sorted(events, key=lambda e: e["date"])
     result["publicRegistry"] = public

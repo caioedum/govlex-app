@@ -45,6 +45,12 @@ class DossierTest(unittest.TestCase):
         self.assertEqual(public_qsa(store, CNPJ, fetch, lambda: 3612)["status"], "unavailable")
         self.assertEqual(fetch.call_count, 2)
 
+    def test_review_normalizes_proxy_identity_on_confirmation(self):
+        excerpt = "O instrumento P-17 foi revogado em 1 de dezembro."
+        item = dict(kind="revocation", company=CNPJ, page=1, excerpt=excerpt,
+                    proxyId="  P-17  ", effectiveOn="2026-12-01")
+        self.assertEqual(dossier_facts([item], [excerpt], {}, "procuracao", CNPJ)[0]["proxyId"], "P-17")
+
     def test_qsa_conflict_timeline_and_report(self):
         src = dict(name="social.pdf", docId="1", page=2, sha256="f" * 64, collectedAt="2026-03-01",
                    reviewer="Ana Revisora", reviewedAt="2026-03-01", excerpt="Helena administra a sociedade.")

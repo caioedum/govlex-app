@@ -1,6 +1,10 @@
 from datetime import date
 
 
+def proxy_key(value):
+    return " ".join(value.split())
+
+
 def evaluate(documents, company, case_id, on):
     """Evaluate a point-in-time decision over extracted, source-backed facts."""
     date.fromisoformat(on)
@@ -8,6 +12,7 @@ def evaluate(documents, company, case_id, on):
         fact for doc in documents if doc["status"] == "ready"
         for fact in doc["facts"] if fact["company"] == company
     ]
+    facts = [dict(f, proxyId=proxy_key(f["proxyId"])) if "proxyId" in f else f for f in facts]
     evidence, conflicts, gaps = {}, [], []
     result = {
         "company": company, "caseId": case_id, "date": on,
