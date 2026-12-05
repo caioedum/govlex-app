@@ -88,3 +88,49 @@ dd{margin:0;overflow-wrap:anywhere}
 @media(max-width:880px){.app{grid-template-columns:155px minmax(0,1fr)}.sidebar{padding-inline:9px}.sidebar-footer{white-space:normal}.layout{grid-template-columns:1fr}}
 @media(max-width:580px){.app{display:block}.sidebar{position:static;min-height:auto;padding:10px 4%}.brand{padding:0 0 9px}.sidebar-footer,.nav-caption{display:none}nav{grid-template-columns:repeat(3,1fr)}nav button{font-size:11px;justify-content:center;padding:6px 4px}.top{font-size:11px}.top>span svg,.simulated{display:none}main{padding-top:18px}.hero{align-items:start;flex-direction:column;gap:8px}.casebar{grid-template-columns:auto 1fr 1fr;gap:9px}.casebar label:first-of-type{grid-column:2/4}.case-date{grid-column:2}.case-date,.case-amount{padding:0;border:0}}
 @media(prefers-reduced-motion:reduce){.busy svg{animation:none}}
+.product-top{background:var(--sidebar);color:#fff8fb;display:flex;align-items:center;justify-content:space-between;padding:14px max(4%,calc((100% - 1138px)/2));gap:10px}
+.product-top .brand{padding:0}
+.product-top .button{background:#493244;color:#fff8fb;border-color:#684e61}
+.product-top .button:hover:not(:disabled){background:#624458}
+.product main{max-width:1230px}
+.product-card{padding:18px;min-width:0}
+.product-card h2{margin:0 0 6px}
+.product-card .section-head h2,.review .section-head h2{margin:0}
+.product-card small,.product .support{display:block;color:var(--muted);font-size:11px;margin-top:9px}
+.create-dossier{display:grid;gap:13px;max-width:520px}
+.create-dossier .button,.report-form .button{justify-self:start}
+.product label{display:grid;gap:4px;font-size:12px;color:#503d4e;font-weight:750;min-width:0}
+.product input:not([type=file]),.product select,.product textarea{width:100%;border:1px solid #dbd1d9;border-radius:7px;background:white;color:var(--ink);padding:8px 9px;font-size:13px;font-weight:450}
+.product textarea{resize:vertical}
+.key-entry{display:flex;gap:6px;align-items:end;max-width:300px;margin-bottom:14px}
+.dropzone{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:1px dashed #b59bab;border-radius:8px;color:#6f3150;background:#fbf6f9;padding:13px;margin:13px 0}
+.dropzone.dragging{border-color:#6f3150;background:#f1e2eb}
+.dropzone p,.product .list-row p{font-size:11px}
+.right,.dropzone .button{margin-left:auto}
+.review,.verification{margin-top:16px}
+.review{padding:17px}
+.review-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.review fieldset{display:grid;gap:10px;border:0;padding:0;margin:0;min-width:0}
+.review fieldset .button{justify-self:start}
+.review-fact{display:grid;gap:8px;padding:11px;border:1px solid var(--line);border-radius:7px}
+.review-fact.selected{border-color:#ba93aa;background:#fdf9fb}
+.review-fact .section-label{margin:0}
+.review-preview{align-self:start;position:sticky;top:14px;border:1px solid var(--line);padding:12px;border-radius:8px;background:#faf8f6;min-width:0}
+.review-preview pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 monospace;color:var(--ink)}
+.review-preview mark{background:#fbe4a7;color:#332535}
+.review-preview details{margin-top:11px}
+.review-warning{color:#884f20;margin:0 0 9px}
+.text-link{display:inline-flex;gap:4px;align-items:center;color:#75344e;font-weight:700;font-size:12px;margin-top:7px}
+.controls{display:grid;grid-template-columns:2fr 1fr auto;align-items:end;gap:10px}
+.verify-grid{margin-top:14px}
+.verify-grid .outcome{padding:10px;border:1px solid var(--line);border-radius:8px;background:#faf9fa}
+.badge-good{--state:#276047;--wash:#e4f0e8}.badge-warn{--state:#814715;--wash:#fff1db}.badge-bad{--state:#922e3b;--wash:#f8e6e6}
+.product h3{font-size:14px;margin:10px 0 6px}
+.timeline{padding:0;margin:4px 0 11px;list-style:none}
+.timeline li{display:grid;grid-template-columns:auto 1fr;gap:9px;border-top:1px solid var(--line);padding:7px 0;color:#4c3d4d;font-size:12px}
+.timeline time{font-variant-numeric:tabular-nums;font-weight:750}
+.timeline a{margin-left:5px;color:#75344e}
+.report-form{display:grid;gap:8px;margin-top:13px}
+.product .agent-text{margin-top:9px}
+.workspace-back{margin:14px 0}
+@media(max-width:700px){.review-grid,.controls{grid-template-columns:1fr}.review-preview{position:static}.product-top{padding:11px 4%}}

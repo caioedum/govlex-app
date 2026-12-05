@@ -6,6 +6,7 @@ import {
   ScanLine, ShieldCheck, Sparkles, Upload,
 } from 'lucide-react';
 import './style.css';
+import Dossier from './Dossier';
 
 type Role = 'analista' | 'gestor';
 type Source = { docId: string; name: string; sha256: string; collectedAt: string; page: number; excerpt: string; url: string };
@@ -49,7 +50,7 @@ function base64(file: File) {
 
 const failure = (error: unknown) => error instanceof Error ? error.message : 'Não foi possível concluir a operação.';
 
-function App() {
+function App({ onBack }: { onBack: () => void }) {
   const [session, setSession] = useState<Session>();
   const [key, setKey] = useState(() => sessionStorage.getItem('govlex-key') ?? '');
   const [locked, setLocked] = useState(false);
@@ -173,6 +174,7 @@ function App() {
         {panels.map(({ label, Icon }) => <button key={label} className={panel === label ? 'active' : ''} aria-current={panel === label ? 'page' : undefined}
           disabled={!session || !!busy} onClick={() => void show(label)}><Icon size={18} />{label}</button>)}
       </nav>
+      <button className="button subtle workspace-back" onClick={onBack}>Voltar ao dossiê</button>
       <div className="sidebar-footer"><span className="small-dot" /> SANFRAN iLAB <b>·</b> Equipe GovFlex</div>
     </aside>
     <div className="stage">
@@ -259,4 +261,9 @@ function App() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+function Workspace() {
+  const [example, setExample] = useState(false);
+  return example ? <App onBack={() => setExample(false)} /> : <Dossier onExample={() => setExample(true)} />;
+}
+
+createRoot(document.getElementById('root')!).render(<Workspace />);
