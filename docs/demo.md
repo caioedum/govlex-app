@@ -1,5 +1,7 @@
 # Roteiro de banca — 4 minutos
 
+Abra a URL da aplicação diretamente: não há chave nem login. Use somente os documentos sintéticos da apresentação.
+
 1. **0:00–0:40 · Dor.** “São 16h50. Compras pede para enviar a minuta. Mas quem consultou a alteração societária mais recente? Uma procuração assinada não responde sozinha se o ato de hoje está coberto.”
 2. **0:40–1:20 · Proposta.** Mostre o fluxo no [deck](pitch.pdf): dossiê por CNPJ → PDFs → classificação e revisão humana → decisão, cruzamento com QSA, linha do tempo e laudo. O vínculo é administração na outorga e na data do ato → procuração → signatário, ato e limite.
 3. **1:20–2:15 · Caso normal.** Abra o dossiê Horizonte preparado com os PDFs sintéticos novos do teste E2E. Diga “Esperamos APTO: R$ 540 mil com limite de R$ 720 mil”. Mostre a procuração, página 2, e a linha do tempo. Consulte o assistente. O CNPJ da prova não tem QSA na BrasilAPI; abra também uma consulta separada a um CNPJ público para mostrar uma resposta real, sem anexar documentos de terceiros.

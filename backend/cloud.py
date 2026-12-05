@@ -105,7 +105,7 @@ class Cloud:
 def service():
     model = boto3.client("bedrock-runtime", region_name=REGION,
                          config=Config(connect_timeout=4, read_timeout=18, retries={"total_max_attempts": 1}))
-    return Service(Cloud(), model, os.environ.get("DEMO_KEY", ""), async_ingest=True)
+    return Service(Cloud(), model, async_ingest=True)
 
 
 def api(event, _context):

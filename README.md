@@ -73,15 +73,13 @@ O CDK usa as permissões da sessão de deploy e um bucket dedicado a artefatos, 
 ```sh
 npm run prepare:release
 npm run cdk -- deploy GovLexPoderesRelease
-read -rs GOVLEX_DEMO_KEY  # chave de demo com pelo menos 24 caracteres
-export GOVLEX_DEMO_KEY
-npm --silent run cdk -- deploy GovLexPoderes --parameters DemoKey="$GOVLEX_DEMO_KEY"
+npm run cdk -- deploy GovLexPoderes
 # Use o output SiteUrl, ou ApiUrl sem o sufixo /api:
 python3 scripts/e2e.py "$SITE_URL"
 python3 scripts/e2e_dossier.py "$SITE_URL"
 ```
 
-`SiteUrl` e `ApiUrl` são outputs do stack de aplicação. Compartilhe a chave com a banca por canal privado, nunca em links, commits ou prints. CloudFront não guarda respostas da API em cache. Sessões do DynamoDB expiram em 24 horas; documentos passam por ciclo de vida do S3. A chave compartilhada e a retenção curta não substituem controles de acesso, identidade e governança exigidos para produção.
+`SiteUrl` e `ApiUrl` são outputs do stack de aplicação. O ambiente de demonstração não exige chave nem login. O API Gateway mantém o limite de 8 requisições por segundo, com pico de 15; isso não substitui autenticação nem autorização. CloudFront não guarda respostas da API em cache. Sessões do DynamoDB expiram em 24 horas; documentos passam por ciclo de vida do S3. Use somente documentos não confidenciais, sem dados pessoais ou sigilosos. Não use este ambiente para produção.
 
 ## Limitações
 

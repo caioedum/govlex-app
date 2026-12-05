@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Building2, Check, CircleAlert, FileText, History, Layers3, Plus, ShieldCheck, Sparkles, Upload } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Building2, Check, CircleAlert, FileText, History, Layers3, Plus, Scale, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import ActDateInput, { displayDate, parseActDate } from './ActDateInput';
 
 type Source = { docId: string; name: string; page: number; excerpt: string; sha256: string; collectedAt: string; reviewer?: string; url: string };
@@ -31,10 +31,10 @@ const errorText = (e: unknown) => e instanceof Error ? e.message : 'Não foi pos
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-async function request(route: string, key: string, body?: object) {
+async function request(route: string, body?: object) {
   const res = await fetch('/api' + route, {
     method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'x-demo-key': key },
+    headers: { 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
   });
   if (!res.ok) {
@@ -44,7 +44,7 @@ async function request(route: string, key: string, body?: object) {
   return res;
 }
 
-const json = async <T,>(route: string, key: string, body?: object): Promise<T> => (await request(route, key, body)).json();
+const json = async <T,>(route: string, body?: object): Promise<T> => (await request(route, body)).json();
 function encoded(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -161,8 +161,6 @@ function Review({ detail, company, busy, onClose, onSubmit }: {
 }
 
 export default function Dossier({ onExample }: { onExample: () => void }) {
-  const [key, setKey] = useState(sessionStorage.getItem('govlex-key') || '');
-  const [needsKey, setNeedsKey] = useState(false);
   const [label, setLabel] = useState('');
   const [company, setCompany] = useState('');
   const [session, setSession] = useState<Session>();
@@ -189,42 +187,40 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
     setBusy(label); setError('');
     try { await run(); }
     catch (e) {
-      if ((e as { status?: number }).status === 401) setNeedsKey(true);
       setError(errorText(e));
     } finally { setBusy(''); }
   }
-  async function refresh(current: Session, selected: string, on: string | undefined, activeKey = key) {
+  async function refresh(current: Session, selected: string, on: string | undefined) {
     const path = route(current.id);
-    const [s, docs] = await Promise.all([json<Session>(path, activeKey), json<Doc[]>(path + '/documents', activeKey)]);
+    const [s, docs] = await Promise.all([json<Session>(path), json<Doc[]>(path + '/documents')]);
     setSession(s); setDocuments(docs); setAgent(''); setAudit(undefined);
     const chosen = s.cases[selected] ? selected : Object.keys(s.cases)[0] || '';
     setCase(chosen);
     if (chosen && on) {
-      const outcome = await json<Decision>(path + '/check', activeKey, { caseId: chosen, date: on });
+      const outcome = await json<Decision>(path + '/check', { caseId: chosen, date: on });
       setDecision(outcome); setRegistry(outcome.publicRegistry);
     } else {
       setDecision(undefined);
-      setRegistry(await json<Registry>(path + '/registry', activeKey));
+      setRegistry(await json<Registry>(path + '/registry'));
     }
   }
   useEffect(() => {
     const id = sessionStorage.getItem('govlex-dossier');
     if (id) void action('Recuperando dossiê', async () => {
       try {
-        const s = await json<Session>(route(id), key);
+        const s = await json<Session>(route(id));
         setDateText(displayDate(s.date));
         await refresh(s, '', s.date);
       } catch (e) {
-        if ((e as { status?: number }).status !== 401) sessionStorage.removeItem('govlex-dossier');
+        if ((e as { status?: number }).status === 404) sessionStorage.removeItem('govlex-dossier');
         throw e;
       }
     });
   }, []);
-  function remember() { sessionStorage.setItem('govlex-key', key); setNeedsKey(false); }
   function create() {
     return action('Abrindo dossiê', async () => {
-      const s = await json<Session>('/sessions', key, { mode: 'dossier', label, company });
-      remember(); sessionStorage.setItem('govlex-dossier', s.id);
+      const s = await json<Session>('/sessions', { mode: 'dossier', label, company });
+      sessionStorage.setItem('govlex-dossier', s.id);
       setDateText(displayDate(s.date));
       await refresh(s, '', s.date);
     });
@@ -239,13 +235,13 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
       // Sequential upload prevents hitting the API burst limit with a large selection.
       setDetail(undefined);
       try {
-        for (const f of batch) await json<Doc>(path, key, { name: f.name, pdf: await encoded(f) });
+        for (const f of batch) await json<Doc>(path, { name: f.name, pdf: await encoded(f) });
         await refresh(session, caseId, date);
         const deadline = Date.now() + 105_000;
-        let docs = await json<Doc[]>(path, key);
+        let docs = await json<Doc[]>(path);
         while (docs.some(d => d.status === 'pending') && Date.now() < deadline) {
           await pause(1800);
-          docs = await json<Doc[]>(path, key);
+          docs = await json<Doc[]>(path);
           setDocuments(docs);
         }
       } finally { await refresh(session, caseId, date); }
@@ -254,12 +250,12 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
   function open(doc: Doc) {
     if (!session) return;
     setDiscarding(undefined);
-    void action('Carregando fonte', async () => setDetail(await json<Detail>(route(session.id) + '/documents/' + doc.docId, key)));
+    void action('Carregando fonte', async () => setDetail(await json<Detail>(route(session.id) + '/documents/' + doc.docId)));
   }
   function discard() {
     if (!session || !discarding) return;
     void action('Descartando e reavaliando', async () => {
-      await json(route(session.id) + '/documents/' + discarding.docId + '/discard', key, {
+      await json(route(session.id) + '/documents/' + discarding.docId + '/discard', {
         reason: discardReason, reviewer: emitter,
       });
       sessionStorage.setItem('govlex-reviewer', emitter); setDiscarding(undefined);
@@ -275,7 +271,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
           .map(([k]) => [k, (f[k] as string[]).map(s => s.trim()).filter(Boolean)])),
       }));
       try {
-        await json(route(session.id) + '/documents/' + detail.docId, key, { ...data, facts });
+        await json(route(session.id) + '/documents/' + detail.docId, { ...data, facts });
       } catch (e) {
         const { status, factIndex } = e as { status?: number; factIndex?: number };
         if (status !== 422 || factIndex === undefined || !Number.isInteger(factIndex) || !facts[factIndex]) throw e;
@@ -294,7 +290,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
   async function report() {
     if (!session || !date || !matchesDecision || busy) return;
     await action('Emitindo laudo', async () => {
-      const result = await request(route(session.id) + '/report', key, { caseId, date, reviewer: emitter });
+      const result = await request(route(session.id) + '/report', { caseId, date, reviewer: emitter });
       const href = URL.createObjectURL(await result.blob());
       const link = document.createElement('a');
       link.href = href; link.download = 'govlex-laudo.pdf'; link.click();
@@ -310,12 +306,12 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
   function ask() {
     if (!session || !date || !matchesDecision || busy) return;
     void action('Consultando o assistente', async () => {
-      const a = await json<{ text: string; context: Decision }>(route(session.id) + '/agent', key, { caseId, date });
+      const a = await json<{ text: string; context: Decision }>(route(session.id) + '/agent', { caseId, date });
       setAgent(a.text); setDecision(a.context); setRegistry(a.context.publicRegistry); setAudit(undefined);
     });
   }
   return <div className="product">
-    <header className="product-top"><div className="brand"><span className="logo"><ShieldCheck size={23} /></span><div><strong>GovLex<span>.</span></strong><small>PODERES</small></div></div>
+    <header className="product-top"><div className="brand"><span className="logo"><Scale size={22} /></span><div><strong>GovLex</strong><small>PODERES</small></div></div>
       <button className="button subtle" onClick={onExample}>Abrir caso de exemplo <ArrowUpRight size={15} /></button></header>
     <main>
       <div className="eyebrow"><span /> GOVERNANÇA DE ASSINATURAS</div>
@@ -324,22 +320,29 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
         {session && <button className="button subtle" disabled={!!busy} onClick={reset}><ArrowLeft size={15} /> Novo dossiê</button>}</div>
       {error && <div className="alert" role="alert"><CircleAlert size={17} /> {error}</div>}
       {busy && <div className="busy" role="status">{busy}…</div>}
-      {needsKey && <div className="key-entry"><label>Chave do workspace<input type="password" value={key} onChange={e => setKey(e.target.value)} /></label>
-        {session && <button className="button subtle" onClick={() => void action('Reconectando', async () => { await refresh(session, caseId, date); remember(); })}>Reconectar</button>}</div>}
-      {!session ? <form className="card product-card create-dossier" onSubmit={e => { e.preventDefault(); void create(); }}>
+      {!session ? <div className="onboarding"><form className="card product-card create-dossier" onSubmit={e => { e.preventDefault(); void create(); }}>
         <div className="section-head"><span className="square"><Layers3 size={19} /></span><div><h2>Novo dossiê</h2><p>Identifique a empresa representada nesta verificação.</p></div></div>
         <label>Nome do dossiê<input required minLength={2} maxLength={100} placeholder="Ex.: Fornecimento de equipamentos" value={label} onChange={e => setLabel(e.target.value)} /></label>
         <label>CNPJ<input inputMode="numeric" required placeholder="00.000.000/0000-00" value={company} onChange={e => setCompany(e.target.value)} /></label>
         <button className="button primary" disabled={!!busy}>Criar dossiê <ArrowRight size={15} /></button>
-        <p className="support">Envie apenas documentos que você tem autorização para analisar. O fluxo processa o conteúdo na AWS.</p>
-      </form> : <>
+        <p className="support">Ambiente de demonstração sem login. Não envie documentos com dados pessoais ou informações sigilosas.</p>
+      </form>
+      <aside className="card workflow-card" aria-labelledby="workflow-heading">
+        <div className="section-label"><ShieldCheck size={15} /> FLUXO DE VERIFICAÇÃO</div>
+        <h2 id="workflow-heading">Como funciona</h2>
+        <ol>
+          <li><span className="workflow-step" aria-hidden="true">01</span><div><strong>Reúna os documentos</strong><p>Anexe a minuta, o contrato social, as alterações e as procurações aplicáveis.</p></div></li>
+          <li><span className="workflow-step" aria-hidden="true">02</span><div><strong>Revise os fatos extraídos</strong><p>Confira cada informação no trecho e na página de origem antes de confirmar.</p></div></li>
+          <li><span className="workflow-step" aria-hidden="true">03</span><div><strong>Verifique os poderes</strong><p>Consulte o resultado, as evidências e a linha do tempo. Exporte o laudo em PDF.</p></div></li>
+        </ol>
+      </aside></div> : <>
         <div className="layout">
           <section className="card product-card">
             <div className="section-label"><Layers3 size={15} /> ACERVO DO DOSSIÊ</div>
             <h2>Documentos e revisão</h2>
             <div className={drag ? 'dropzone dragging' : 'dropzone'} onDragOver={e => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
               onDrop={e => { e.preventDefault(); setDrag(false); upload(e.dataTransfer.files); }}>
-              <Upload size={20} /><div><strong>Arraste seus PDFs aqui</strong><p>Contrato social, alterações, procurações e minutas · até 2 MB cada</p></div>
+              <span className="square" aria-hidden="true"><Upload size={20} /></span><div><strong>Arraste seus PDFs aqui</strong><p>Contrato social, alterações, procurações e minutas · até 2 MB cada</p></div>
               <button className="button subtle" disabled={!!busy} onClick={() => pick.current?.click()}>Selecionar PDFs</button>
               <input hidden ref={pick} type="file" multiple accept=".pdf,application/pdf" onChange={e => { upload(e.target.files); e.target.value = ''; }} />
             </div>
@@ -356,11 +359,11 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
               <div className="change-actions"><button className="button primary" disabled={!!busy}>Confirmar descarte</button>
                 <button className="button subtle" type="button" disabled={!!busy} onClick={() => setDiscarding(undefined)}>Cancelar</button></div>
             </form>}
-            {!documents.length && <p className="support">Nenhum documento anexado. Os fatos só entram no motor após revisão humana.</p>}
+            {!documents.length && <div className="empty-documents"><FileText size={16} aria-hidden="true" /><div><strong>Nenhum documento anexado</strong><p>Após o envio, revise os fatos extraídos para usá-los na verificação.</p></div></div>}
           </section>
           <div className="evidence-col"><RegistryCard registry={registry} />
             <section className="card product-card"><div className="section-label"><History size={15} /> TRILHA DE AUDITORIA</div>
-              <button className="button subtle" disabled={!!busy} onClick={() => void action('Consultando auditoria', async () => setAudit(await json(route(session.id) + '/audit', key)))}>Ver atividades</button>
+              <button className="button subtle" disabled={!!busy} onClick={() => void action('Consultando auditoria', async () => setAudit(await json(route(session.id) + '/audit')))}>Ver atividades</button>
               {audit?.map((a, i) => <div className="list-row" key={i}><div><strong>{a.action}</strong><p>{a.name ?? ''} {a.reviewer ?? ''} {a.reason ?? ''}</p></div><span>{new Date(a.at).toLocaleString('pt-BR')}</span></div>)}
             </section></div>
         </div>
@@ -382,7 +385,8 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
             <button className="button subtle" onClick={ask} disabled={!!busy || !matchesDecision}><Sparkles size={15} /> Consultar assistente</button>
             {agent && <p className="agent-text">{agent}</p>}
           </div><div><h3>Fontes da decisão</h3>{decision.evidence.map((e, i) => <Evidence key={i} source={e} />)}
-            <form className="report-form" onSubmit={e => { e.preventDefault(); void report(); }}>
+            <form className="report-form report-panel" onSubmit={e => { e.preventDefault(); void report(); }}>
+              <h3>Laudo de verificação</h3><p>Registra a decisão, as fontes e a identificação do revisor.</p>
               <label>Revisor responsável pelo laudo<input required minLength={2} maxLength={100} value={emitter} onChange={e => setEmitter(e.target.value)} /></label>
               <button className="button primary" disabled={!!busy || !matchesDecision}><ArrowDownToLine size={16} /> Baixar laudo PDF</button>
             </form></div></div>}

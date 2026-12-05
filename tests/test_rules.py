@@ -28,6 +28,24 @@ class RulesTest(unittest.TestCase):
                          {"contrato-social.pdf", "procuracao.pdf", "minuta-400.pdf"})
         self.assertEqual(result["gaps"], [])
 
+    def test_supply_act_accepts_explicit_equivalent_labels(self):
+        self.proxy["facts"][0]["acts"] = ["assinar contratos de fornecimento"]
+        self.assertEqual(self.evaluate()["verdict"], "APTO")
+        other = record("procuracao.pdf")
+        self.draft["facts"][0]["act"] = "contrato de fornecimento"
+        self.assertEqual(self.evaluate([other, *self.initial])["verdict"], "APTO")
+        self.draft["facts"][0]["amountCents"] = 50_000_001
+        self.assertEqual(self.evaluate()["verdict"], "BLOQUEAR")
+
+    def test_supply_act_does_not_match_restricted_or_other_powers(self):
+        for act in ("não pode assinar contratos de fornecimento",
+                    "assinar contratos de fornecimento de água", "prestação de serviços"):
+            with self.subTest(act=act):
+                self.proxy["facts"][0]["acts"] = [act]
+                result = self.evaluate()
+                self.assertEqual(result["verdict"], "BLOQUEAR")
+                self.assertIn("poder específico", result["conflicts"][0])
+
     def test_t2a_current_appointment_beats_ingestion_order(self):
         docs = [record("alteracao.pdf"), *self.initial]
         result = self.evaluate(docs)
