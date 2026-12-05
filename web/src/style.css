@@ -79,6 +79,7 @@ dd{margin:0;overflow-wrap:anywhere}
 .unlock input{padding:6px;border:1px solid var(--line);border-radius:6px}
 .alert,.busy,.foot{display:flex;align-items:center;gap:8px;font-size:12px}
 .alert{background:#fff0eb;color:#882d20;padding:9px;border-radius:7px;margin-bottom:12px}
+.date-error{color:#882d20;font-size:12px}
 .busy{margin:0 0 9px;color:var(--muted)}
 .busy svg{animation:spin 1.1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}

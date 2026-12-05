@@ -7,12 +7,13 @@ import {
 } from 'lucide-react';
 import './style.css';
 import Dossier from './Dossier';
-import ActDateInput from './ActDateInput';
+import ActDateInput, { displayDate, parseActDate } from './ActDateInput';
 
 type Role = 'analista' | 'gestor';
 type Source = { docId: string; name: string; sha256: string; collectedAt: string; page: number; excerpt: string; url: string };
 type Verdict = 'APTO' | 'PEDIR REVISÃO' | 'BLOQUEAR';
 type Decision = {
+  date: string;
   verdict: Verdict; conflicts: string[]; gaps: string[]; evidence: Source[];
   draft: { signer: string; act: string; amountCents: number } | null;
 };
@@ -57,9 +58,11 @@ function App({ onBack }: { onBack: () => void }) {
   const [locked, setLocked] = useState(false);
   const [role, setRole] = useState<Role>('analista');
   const [caseId, setCaseId] = useState('CT-400');
-  const [on, setOn] = useState('2026-12-05');
+  const [dateText, setDateText] = useState('05/12/2026');
+  const on = parseActDate(dateText);
   const [panel, setPanel] = useState<Panel>('Decisão');
-  const [decision, setDecision] = useState<Decision>();
+  const [verification, setDecision] = useState<Decision>();
+  const decision = verification?.date === on ? verification : undefined;
   const [previous, setPrevious] = useState<Verdict>();
   const [agent, setAgent] = useState<Explanation>();
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
@@ -84,7 +87,7 @@ function App({ onBack }: { onBack: () => void }) {
       setLocked(false);
       setSession(s);
       setCaseId('CT-400');
-      setOn(s.date);
+      setDateText(displayDate(s.date));
       setPanel('Decisão');
       setDecision(undefined);
       setPrevious(undefined);
@@ -100,10 +103,9 @@ function App({ onBack }: { onBack: () => void }) {
 
   useEffect(() => { void start(key); }, []);
 
-  async function changeCase(id: string, date: string) {
+  async function changeCase(id: string, date: string | undefined) {
     if (!session || !date) return;
     setCaseId(id);
-    setOn(date);
     setPanel('Decisão');
     setDecision(undefined);
     setAgent(undefined);
@@ -129,7 +131,7 @@ function App({ onBack }: { onBack: () => void }) {
   }
 
   async function ask() {
-    if (!session) return;
+    if (!session || !on) return;
     setBusy('Consultando o assistente');
     setError('');
     setAgent(undefined);
@@ -142,7 +144,7 @@ function App({ onBack }: { onBack: () => void }) {
   }
 
   async function upload(pdf?: File) {
-    if (!session || !pdf) return;
+    if (!session || !pdf || !on) return;
     setError('');
     if (pdf.size > 2 * 1024 * 1024) { setError('Envie um PDF de até 2 MB.'); return; }
     setBusy('Processando novo PDF');
@@ -199,10 +201,11 @@ function App({ onBack }: { onBack: () => void }) {
         {!locked && !session && !busy && <button className="button primary" onClick={() => void start(key)}>Tentar novamente</button>}
         {session && <div className="casebar card">
           <span className="case-icon"><FileSignature size={20} /></span>
-          <label><span>MINUTA EM ANÁLISE</span><select aria-label="Minuta em análise" value={caseId} disabled={!!busy} onChange={e => void changeCase(e.target.value, on)}>
+          <label><span>MINUTA EM ANÁLISE</span><select aria-label="Minuta em análise" value={caseId} disabled={!!busy || !on} onChange={e => void changeCase(e.target.value, on)}>
             {Object.entries(session.cases).map(([id, name]) => <option key={id} value={id}>{id} · {name}</option>)}
           </select></label>
-          <label className="case-date"><span>DATA DO ATO</span><ActDateInput value={on} disabled={!!busy} onChange={date => void changeCase(caseId, date)} /></label>
+          <label className="case-date"><span>DATA DO ATO</span><ActDateInput value={dateText} disabled={!!busy}
+            onChange={setDateText} onCommit={date => { if (verification?.date !== date) void changeCase(caseId, date); }} /></label>
           <div className="case-amount"><span>VALOR DA MINUTA</span><strong>{decision?.draft ? money.format(decision.draft.amountCents / 100) : '—'}</strong></div>
         </div>}
         {busy && <div className="busy" role="status"><LoaderCircle size={16} />{busy}…</div>}
@@ -224,7 +227,7 @@ function App({ onBack }: { onBack: () => void }) {
             <article className="card assistant">
               <div className="section-label"><span>02</span> ASSISTENTE DE CONTEXTO</div>
               <div className="section-head"><span className="square"><Sparkles size={18} /></span><div><h2>Explicação com IA</h2><p>A IA consulta o motor e explica o resultado. Ela não decide.</p></div></div>
-              {agent ? <><p className="agent-text">{agent.text}</p><small className="agent-model">{agent.model} · {agent.tool}</small></> :
+              {agent && decision ? <><p className="agent-text">{agent.text}</p><small className="agent-model">{agent.model} · {agent.tool}</small></> :
                 <button className="button primary" onClick={() => void ask()} disabled={!decision || !!busy}>Consultar assistente <ArrowRight size={15} /></button>}
             </article>
           </section>
@@ -243,7 +246,7 @@ function App({ onBack }: { onBack: () => void }) {
               <div className="section-head"><span className="square"><Upload size={18} /></span><div><h2>Teste de mudança</h2><p>Adicione a alteração societária e compare antes/depois.</p></div></div>
               <div className="change-actions">
                 <a className="button subtle" href="/alteracao.pdf" download><ArrowDownToLine size={15} /> Baixar PDF simulado</a>
-                <button className="button subtle" disabled={role !== 'gestor' || !!busy} onClick={() => file.current?.click()}><Upload size={15} /> Enviar PDF</button>
+                <button className="button subtle" disabled={role !== 'gestor' || !!busy || !on} onClick={() => file.current?.click()}><Upload size={15} /> Enviar PDF</button>
                 <input hidden type="file" accept=".pdf,application/pdf" ref={file} onChange={e => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
               </div>
               <small>{role === 'gestor' ? 'Use apenas documentos sintéticos, até 2 MB.' : 'Altere para o perfil Gestor para incluir documentos.'}</small>

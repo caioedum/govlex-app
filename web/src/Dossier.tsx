@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Building2, Check, CircleAlert, FileText, History, Layers3, Plus, ShieldCheck, Sparkles, Upload } from 'lucide-react';
-import ActDateInput, { displayDate } from './ActDateInput';
+import ActDateInput, { displayDate, parseActDate } from './ActDateInput';
 
 type Source = { docId: string; name: string; page: number; excerpt: string; sha256: string; collectedAt: string; reviewer?: string; url: string };
 type Fact = { kind: string; company: string; page: number; excerpt: string; [key: string]: unknown };
@@ -11,6 +11,7 @@ type Detail = Doc & { pages: string[]; url: string; warnings: string[]; proposal
 type Session = { id: string; label: string; company: string; cases: Record<string, string>; date: string };
 type Registry = { name: string; status: 'available' | 'unavailable'; url: string; collectedAt: string; admins: string[]; sha256?: string };
 type Decision = {
+  date: string;
   verdict: 'APTO' | 'PEDIR REVISÃO' | 'BLOQUEAR'; conflicts: string[]; gaps: string[];
   draft: { signer: string; act: string; amountCents: number } | null;
   evidence: Source[]; publicRegistry: Registry;
@@ -174,7 +175,9 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
   const [audit, setAudit] = useState<Audit[]>();
   const [agent, setAgent] = useState('');
   const [caseId, setCase] = useState('');
-  const [date, setDate] = useState('');
+  const [dateText, setDateText] = useState('');
+  const date = parseActDate(dateText);
+  const matchesDecision = !!date && decision?.date === date;
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [drag, setDrag] = useState(false);
@@ -190,14 +193,14 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
       setError(errorText(e));
     } finally { setBusy(''); }
   }
-  async function refresh(current: Session, selected: string, on: string, activeKey = key) {
+  async function refresh(current: Session, selected: string, on: string | undefined, activeKey = key) {
     const path = route(current.id);
     const [s, docs] = await Promise.all([json<Session>(path, activeKey), json<Doc[]>(path + '/documents', activeKey)]);
-    setSession(s); setDocuments(docs); setDate(on || s.date); setAgent(''); setAudit(undefined);
+    setSession(s); setDocuments(docs); setAgent(''); setAudit(undefined);
     const chosen = s.cases[selected] ? selected : Object.keys(s.cases)[0] || '';
     setCase(chosen);
-    if (chosen) {
-      const outcome = await json<Decision>(path + '/check', activeKey, { caseId: chosen, date: on || s.date });
+    if (chosen && on) {
+      const outcome = await json<Decision>(path + '/check', activeKey, { caseId: chosen, date: on });
       setDecision(outcome); setRegistry(outcome.publicRegistry);
     } else {
       setDecision(undefined);
@@ -209,6 +212,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
     if (id) void action('Recuperando dossiê', async () => {
       try {
         const s = await json<Session>(route(id), key);
+        setDateText(displayDate(s.date));
         await refresh(s, '', s.date);
       } catch (e) {
         if ((e as { status?: number }).status !== 401) sessionStorage.removeItem('govlex-dossier');
@@ -221,6 +225,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
     return action('Abrindo dossiê', async () => {
       const s = await json<Session>('/sessions', key, { mode: 'dossier', label, company });
       remember(); sessionStorage.setItem('govlex-dossier', s.id);
+      setDateText(displayDate(s.date));
       await refresh(s, '', s.date);
     });
   }
@@ -281,13 +286,13 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
       await refresh(session, caseId, date);
     });
   }
-  function check(selected: string, on: string) {
+  function check(selected: string, on: string | undefined) {
     if (!session || !on) return;
     setDecision(undefined);
     void action('Reavaliando poderes', () => refresh(session, selected, on));
   }
   async function report() {
-    if (!session) return;
+    if (!session || !date || !matchesDecision || busy) return;
     await action('Emitindo laudo', async () => {
       const result = await request(route(session.id) + '/report', key, { caseId, date, reviewer: emitter });
       const href = URL.createObjectURL(await result.blob());
@@ -300,10 +305,10 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
   function reset() {
     sessionStorage.removeItem('govlex-dossier');
     setSession(undefined); setDocuments([]); setDetail(undefined); setDecision(undefined); setRegistry(undefined);
-    setAudit(undefined); setDiscarding(undefined); setCase(''); setDate(''); setLabel(''); setCompany(''); setError('');
+    setAudit(undefined); setDiscarding(undefined); setCase(''); setDateText(''); setLabel(''); setCompany(''); setError('');
   }
   function ask() {
-    if (!session) return;
+    if (!session || !date || !matchesDecision || busy) return;
     void action('Consultando o assistente', async () => {
       const a = await json<{ text: string; context: Decision }>(route(session.id) + '/agent', key, { caseId, date });
       setAgent(a.text); setDecision(a.context); setRegistry(a.context.publicRegistry); setAudit(undefined);
@@ -361,11 +366,12 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
         </div>
         {detail && <Review key={detail.docId} detail={detail} company={session.company} busy={!!busy} onClose={() => setDetail(undefined)} onSubmit={confirm} />}
         <section className="card product-card verification"><div className="section-label"><ShieldCheck size={15} /> VERIFICAÇÃO DO ATO</div>
-          <div className="controls"><label>Minuta confirmada<select disabled={!Object.keys(session.cases).length || !!busy} value={caseId} onChange={e => check(e.target.value, date)}>
+          <form className="controls" onSubmit={e => { e.preventDefault(); check(caseId, date); }}><label>Minuta confirmada<select disabled={!Object.keys(session.cases).length || !!busy || !date} value={caseId} onChange={e => check(e.target.value, date)}>
             {!caseId && <option value="">Confirme uma minuta primeiro</option>}{Object.entries(session.cases).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select></label>
-            <label>Data do ato<ActDateInput disabled={!!busy || !caseId} value={date} onChange={on => check(caseId, on)} /></label>
-            <button className="button subtle" disabled={!caseId || !!busy} onClick={() => check(caseId, date)}>Reavaliar</button>
-          </div>
+            <label>Data do ato<ActDateInput disabled={!!busy || !caseId} value={dateText} onChange={setDateText} /></label>
+            <button className="button subtle" disabled={!caseId || !!busy || !date}>Reavaliar</button>
+          </form>
+          {decision && !matchesDecision && <p className="review-warning">Última verificação: {displayDate(decision.date)}. Reavalie para atualizar o resultado.</p>}
           {decision && <div className="layout verify-grid"><div><div className={`outcome badge-${decision.verdict === 'APTO' ? 'good' : decision.verdict === 'BLOQUEAR' ? 'bad' : 'warn'}`}>
             <div className="verdict">{decision.verdict}</div>
             {decision.draft && <p><strong>{decision.draft.signer}</strong> · {decision.draft.act} · {money.format(decision.draft.amountCents / 100)}</p>}
@@ -373,12 +379,12 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
               {decision.gaps.map(g => <li key={g}><b>Lacuna</b> {g}</li>)}</ul></div>
             <h3>Linha do tempo dos poderes</h3>
             <ol className="timeline">{decision.timeline.map((t, i) => <li key={i}><time>{displayDate(t.date)}</time><div>{t.label} {t.source && <a href={t.source.url} target="_blank" rel="noreferrer">Pág. {t.source.page}</a>}</div></li>)}</ol>
-            <button className="button subtle" onClick={ask} disabled={!!busy}><Sparkles size={15} /> Consultar assistente</button>
+            <button className="button subtle" onClick={ask} disabled={!!busy || !matchesDecision}><Sparkles size={15} /> Consultar assistente</button>
             {agent && <p className="agent-text">{agent}</p>}
           </div><div><h3>Fontes da decisão</h3>{decision.evidence.map((e, i) => <Evidence key={i} source={e} />)}
             <form className="report-form" onSubmit={e => { e.preventDefault(); void report(); }}>
               <label>Revisor responsável pelo laudo<input required minLength={2} maxLength={100} value={emitter} onChange={e => setEmitter(e.target.value)} /></label>
-              <button className="button primary" disabled={!!busy}><ArrowDownToLine size={16} /> Baixar laudo PDF</button>
+              <button className="button primary" disabled={!!busy || !matchesDecision}><ArrowDownToLine size={16} /> Baixar laudo PDF</button>
             </form></div></div>}
         </section>
       </>}
