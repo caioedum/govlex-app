@@ -1,0 +1,58 @@
+import io
+import json
+import unittest
+from unittest.mock import Mock
+
+from pypdf import PdfReader
+
+from backend.dossier import cnpj, dossier_context, dossier_facts, public_qsa, report_pdf
+from backend.service import Memory
+
+CNPJ = "33000167000101"
+
+
+class DossierTest(unittest.TestCase):
+    def test_review_binds_tenant_type_and_literal_text(self):
+        excerpt = "Laura Alves assume a administração em 01/01/2026."
+        item = dict(kind="appointment", company=CNPJ, page=1, excerpt=excerpt,
+                    admins=["Laura Alves"], effectiveOn="2026-01-01")
+        with self.assertRaisesRegex(ValueError, "não é o CNPJ"):
+            dossier_facts([item], [excerpt], {}, "alteracao", "12345678000195")
+        with self.assertRaisesRegex(ValueError, "não corresponde ao tipo"):
+            dossier_facts([item], [excerpt], {}, "procuracao", CNPJ)
+        with self.assertRaisesRegex(ValueError, "não corresponde à página"):
+            dossier_facts([item], ["Outro texto"], {}, "contrato_social", CNPJ)
+        self.assertEqual(dossier_facts([item], [excerpt], {}, "contrato_social", CNPJ)[0]["admins"],
+                         ["Laura Alves"])
+
+    def test_cnpj_qsa_caches_success_and_failure(self):
+        self.assertEqual(cnpj("33.000.167/0001-01"), CNPJ)
+        with self.assertRaises(ValueError):
+            cnpj("33.000.167/0001-11")
+        store = Memory()
+        data = dict(cnpj=CNPJ, qsa=[dict(nome_socio="Laura Alves", qualificacao_socio="Sócio-Administrador")])
+        fetch = Mock(side_effect=lambda *a, **k: io.BytesIO(json.dumps(data).encode()))
+        self.assertEqual(public_qsa(store, CNPJ, fetch, lambda: 10)["admins"], ["Laura Alves"])
+        self.assertEqual(public_qsa(store, CNPJ, fetch, lambda: 20)["status"], "available")
+        fetch.assert_called_once()
+        fetch.side_effect = OSError()
+        self.assertEqual(public_qsa(store, CNPJ, fetch, lambda: 3611)["status"], "unavailable")
+        self.assertEqual(public_qsa(store, CNPJ, fetch, lambda: 3612)["status"], "unavailable")
+        self.assertEqual(fetch.call_count, 2)
+
+    def test_qsa_conflict_timeline_and_report(self):
+        src = dict(name="social.pdf", docId="1", page=2, sha256="f" * 64, collectedAt="2026-03-01",
+                   reviewer="Ana Revisora", reviewedAt="2026-03-01", excerpt="Helena administra a sociedade.")
+        state = dict(company=CNPJ, verdict="APTO", date="2026-03-02", draft=None,
+                     caseId="c1", conflicts=[], gaps=[], evidence=[src])
+        docs = [{"status": "ready", "facts": [dict(kind="appointment", company=CNPJ, effectiveOn="2020-01-01",
+                                                admins=["Helena"], source=src)]}]
+        public = dict(status="available", admins=["Laura"], url="https://brasilapi.com.br/", collectedAt="2026-03-01")
+        result = dossier_context(state, docs, public)
+        self.assertEqual(result["verdict"], "PEDIR REVISÃO")
+        self.assertIn("QSA", result["conflicts"][0])
+        self.assertEqual([e["type"] for e in result["timeline"]], ["administração", "ato"])
+        pdf = PdfReader(io.BytesIO(report_pdf(result, "Revisor de emissão", "2026-03-02")))
+        text = "".join(p.extract_text() for p in pdf.pages)
+        for expected in ("PEDIR REVISÃO", "Revisor de emissão", "Ana Revisora", "f" * 64):
+            self.assertIn(expected, text)

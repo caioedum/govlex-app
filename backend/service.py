@@ -13,8 +13,9 @@ from uuid import uuid4
 
 from pypdf import PdfReader
 
+from .dossier import DOCUMENT_KINDS, cases_for, cnpj, dossier_context, dossier_facts, public_qsa, report_pdf
 from .fixtures import BASELINE, CASES, COMPANY, DOCUMENTS, TODAY
-from .intelligence import explain, extract, verified_facts
+from .intelligence import classify, explain, extract, verified_facts
 from .rules import evaluate
 
 LOG = logging.getLogger(__name__)
@@ -75,9 +76,11 @@ class Service:
         self.store, self.model, self.access_key = store, model, access_key
         self.async_ingest = async_ingest
 
-    def document(self, session, name, pdf, baseline=False):
+    def document(self, session, name, pdf, baseline=False, company=None):
         row = dict(docId=uuid4().hex, name=name, sha256=hashlib.sha256(pdf).hexdigest(),
                    collectedAt=now(), status="pending", facts=[])
+        if company:
+            row["dossierCompany"] = company
         if baseline:
             row.update(status="ready", facts=fixture_facts(name, pdf, row))
         self.store.put(session, "doc#" + row["docId"], row)
@@ -91,6 +94,8 @@ class Service:
         return self.store.get(session, "doc#" + row["docId"])
 
     def process(self, session, row, pdf, ocr=None):
+        if row.get("dossierCompany"):
+            return self.process_dossier(session, row, pdf, ocr)
         try:
             method = "corpus sintético"
             if self.model:
@@ -112,14 +117,49 @@ class Service:
         self.store.put(session, "doc#" + row["docId"], row)
         return row
 
+    def process_dossier(self, session, row, pdf, ocr):
+        pages, proposal = [], {}
+        warnings = []
+        try:
+            pages = pages_of(pdf)
+            if ocr and any(len(p.strip()) < 20 for p in pages):
+                pages = ocr(len(pages))
+            if sum(map(len, pages)) > 24_000:
+                pages = []
+                raise ValueError("Conteúdo excede o limite")
+        except Exception as error:
+            LOG.warning("Leitura inconclusiva doc=%s tipo=%s", row["docId"], type(error).__name__)
+            warnings.append("O texto do PDF não pôde ser recuperado com segurança.")
+        if pages and self.model:
+            try:
+                parsed = classify(self.model, pages)
+                if isinstance(parsed, dict):
+                    proposal = safe_proposal(parsed)
+            except Exception as error:
+                LOG.warning("Sugestão inconclusiva doc=%s tipo=%s", row["docId"], type(error).__name__)
+        if not proposal.get("facts"):
+            warnings.append("A extração não retornou fatos completos. Preencha os campos a partir do PDF.")
+        if proposal.get("company") and proposal["company"] != row["dossierCompany"]:
+            warnings.append("O CNPJ sugerido não coincide com o CNPJ do dossiê. Confirme a empresa representada.")
+        row = dict(row, status="review", pages=pages, proposal=proposal, warnings=warnings)
+        self.store.put(session, "doc#" + row["docId"], row)
+        self.audit(session, "Documento aguardando revisão", docId=row["docId"], name=row["name"])
+        return row
+
     def audit(self, session, action, **data):
         stamp = now()
         self.store.put(session, "audit#" + stamp + "#" + uuid4().hex,
                        dict(action=action, at=stamp, **data))
 
-    def context(self, session, case, on):
-        result = evaluate(self.store.list(session, "doc#"), COMPANY, case, on)
-        for ev in result["evidence"]:
+    def context(self, session, case, on, company=None):
+        documents = self.store.list(session, "doc#")
+        result = evaluate(documents, company or COMPANY, case, on)
+        if company:
+            dossier_context(result, documents, public_qsa(self.store, company))
+        for event in result.get("timeline", []):
+            if event.get("source"):
+                event["source"] = dict(event["source"])
+        for ev in result["evidence"] + [e["source"] for e in result.get("timeline", []) if e.get("source")]:
             doc = self.store.get(session, "doc#" + ev["docId"])
             ev["url"] = self.store.link(session, doc) + f'#page={ev["page"]}'
         return result
@@ -128,12 +168,22 @@ class Service:
         headers = {k.lower(): v for k, v in headers.items()}
         if self.access_key and not hmac.compare_digest(
                 headers.get("x-demo-key", "").encode(), self.access_key.encode()):
-            return 401, {"error": "Informe a chave de acesso à demo."}
+            return 401, {"error": "Informe a chave de acesso ao workspace."}
         parts = path.strip("/").split("/")
         if parts[:1] != ["api"]:
             return 404, {"error": "Rota inexistente."}
         if parts == ["api", "sessions"] and method == "POST":
             sid = uuid4().hex
+            if body.get("mode") == "dossier":
+                try:
+                    company = cnpj(body.get("company"))
+                    label = reviewer_name(body.get("label"))
+                except ValueError as e:
+                    return 400, {"error": str(e)}
+                session = {"id": sid, "mode": "dossier", "company": company, "label": label}
+                self.store.put(sid, "session", session)
+                self.audit(sid, "Dossiê criado")
+                return 201, dict(session, cases={}, date=date.today().isoformat())
             for name in BASELINE:
                 self.document(sid, name, (PDFS / name).read_bytes(), baseline=True)
             self.audit(sid, "Caso de demonstração iniciado")
@@ -142,19 +192,27 @@ class Service:
         if len(parts) < 3 or parts[1] != "sessions" or not ID.fullmatch(parts[2]):
             return 404, {"error": "Rota inexistente."}
         sid = parts[2]
-        if not self.store.get(sid, "session"):
+        session = self.store.get(sid, "session")
+        if not session:
             return 404, {"error": "Sessão não encontrada."}
+        company = session.get("company")
         target = parts[3:]
+        if company and not target and method == "GET":
+            return 200, dict(session, cases=cases_for(self.store.list(sid, "doc#")), date=date.today().isoformat())
+        if company and target == ["registry"] and method == "GET":
+            return 200, public_qsa(self.store, company)
         if target == ["documents"] and method == "GET":
-            return 200, [dict(source_of(d), status=d["status"])
+            return 200, [dict(source_of(d), status=d["status"],
+                              documentType=d.get("documentType") or d.get("proposal", {}).get("documentType"),
+                              reviewer=d.get("reviewer"))
                          for d in self.store.list(sid, "doc#")]
         if target == ["audit"] and method == "GET":
             return 200, sorted(self.store.list(sid, "audit#"), key=lambda x: x["at"], reverse=True)[:25]
         if target == ["documents"] and method == "POST":
-            if headers.get("x-demo-role") != "gestor":
+            if not company and headers.get("x-demo-role") != "gestor":
                 return 403, {"error": "A inclusão de documentos é reservada ao perfil Gestor da demo."}
             if len(self.store.list(sid, "doc#")) >= 12:
-                return 409, {"error": "Limite de 12 documentos por sessão sintética."}
+                return 409, {"error": "Limite de 12 documentos por dossiê."}
             name = body.get("name")
             payload = body.get("pdf")
             if not isinstance(name, str) or not re.fullmatch(r"[\w .()-]{1,96}\.pdf", name, re.I):
@@ -167,20 +225,56 @@ class Service:
                 return 400, {"error": "PDF inválido."}
             if len(raw) > MAX_PDF or not raw.startswith(b"%PDF-"):
                 return 400, {"error": "Envie um PDF válido com até 2 MB."}
-            doc = self.document(sid, name, raw)
+            doc = self.document(sid, name, raw, company=company)
             self.audit(sid, "PDF recebido", name=name, docId=doc["docId"])
             return 202, dict(source_of(doc), status=doc["status"])
-        if target in (["check"], ["agent"]) and method == "POST":
-            case, on = body.get("caseId"), body.get("date", TODAY)
-            if not isinstance(case, str) or case not in CASES or not isinstance(on, str):
+        if company and len(target) == 2 and target[0] == "documents" and ID.fullmatch(target[1]):
+            key = "doc#" + target[1]
+            doc = self.store.get(sid, key)
+            if not doc:
+                return 404, {"error": "Documento não localizado."}
+            if method == "GET" and doc["status"] in ("review", "ready"):
+                return 200, dict(source_of(doc), status=doc["status"], pages=doc.get("pages", []),
+                                 proposal=doc.get("proposal", {}), warnings=doc.get("warnings", []),
+                                 facts=doc["facts"], reviewer=doc.get("reviewer"),
+                                 documentType=doc.get("documentType"), url=self.store.link(sid, doc))
+            if method == "POST" and doc["status"] == "review":
+                try:
+                    reviewer = reviewer_name(body.get("reviewer"))
+                    reviewed = now()
+                    document_type = body.get("documentType")
+                    facts = dossier_facts(body.get("facts"), doc["pages"],
+                                          dict(source_of(doc), reviewer=reviewer, reviewedAt=reviewed),
+                                          document_type, company)
+                except (ValueError, KeyError, TypeError, AttributeError) as e:
+                    return 422, {"error": str(e) if isinstance(e, ValueError) else "Preencha os campos obrigatórios."}
+                self.store.put(sid, key, dict(doc, status="ready", facts=facts, documentType=document_type,
+                                              reviewer=reviewer, reviewedAt=reviewed))
+                self.audit(sid, "Fatos confirmados por revisão humana", docId=doc["docId"],
+                           name=doc["name"], reviewer=reviewer)
+                return 200, {"status": "ready"}
+            return 409, {"error": "O documento não está disponível para edição."}
+        if target in (["check"], ["agent"], ["report"]) and method == "POST":
+            case, on = body.get("caseId"), body.get("date", date.today().isoformat() if company else TODAY)
+            available = cases_for(self.store.list(sid, "doc#")) if company else CASES
+            if not isinstance(case, str) or case not in available or not isinstance(on, str):
                 return 400, {"error": "Caso ou data inválidos."}
             try:
                 if date.fromisoformat(on).isoformat() != on:
                     raise ValueError()
             except ValueError:
                 return 400, {"error": "Use uma data ISO (AAAA-MM-DD)."}
+            if target == ["report"]:
+                try:
+                    reviewer = reviewer_name(body.get("reviewer"))
+                except ValueError as e:
+                    return 400, {"error": str(e)}
+                result = self.context(sid, case, on, company)
+                issued = now()
+                self.audit(sid, "Laudo emitido", caseId=case, verdict=result["verdict"], reviewer=reviewer)
+                return 200, report_pdf(result, reviewer, issued)
             if target == ["check"]:
-                result = self.context(sid, case, on)
+                result = self.context(sid, case, on, company)
                 self.audit(sid, "Verificação determinística", caseId=case, verdict=result["verdict"],
                            documents=sorted({e["docId"] for e in result["evidence"]}))
                 return 200, result
@@ -189,10 +283,11 @@ class Service:
             context = {}
 
             def retrieve():
-                context.update(self.context(sid, case, on))
+                context.update(self.context(sid, case, on, company))
                 return dict(context, evidence=[
                     {k: v for k, v in e.items() if k != "url"} for e in context["evidence"]
-                ])
+                ], timeline=[{k: v for k, v in event.items() if k != "source"}
+                             for event in context.get("timeline", [])])
 
             try:
                 agent = explain(self.model, retrieve)
@@ -206,6 +301,26 @@ class Service:
             if doc:
                 return 200, self.store.pdf(sid, doc)
         return 404, {"error": "Rota inexistente."}
+
+
+def reviewer_name(value):
+    if not isinstance(value, str) or not 2 <= len(value.strip()) <= 100 or not value.strip().isprintable():
+        raise ValueError("Informe um nome de 2 a 100 caracteres.")
+    return value.strip()
+
+
+def safe_proposal(parsed):
+    value = parsed.get("documentType")
+    company = parsed.get("company")
+    try:
+        company = cnpj(company)
+    except ValueError:
+        company = ""
+    facts = parsed.get("facts")
+    if not isinstance(facts, list) or len(facts) > 12 or len(json.dumps(facts)) > 32_000:
+        facts = []
+    return {"documentType": value if isinstance(value, str) and value in DOCUMENT_KINDS else "",
+            "company": company, "facts": [f for f in facts if isinstance(f, dict)]}
 
 
 def response(service, method, path, headers, raw):
