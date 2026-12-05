@@ -122,6 +122,7 @@ def run(root, key, offline=False):
     docs = upload(["alteracao-nova.pdf"])
     pending = call(sid + "/check", query)
     assert pending["verdict"] == "PEDIR REVISÃO" and pending["gaps"] and not pending["conflicts"], pending
+    assert pending["gaps"] == ["Falta confirmação humana dos fatos de alteracao-nova.pdf."], pending
     review("alteracao-nova.pdf", docs["alteracao-nova.pdf"])
     after = call(sid + "/check", query)
     assert after["verdict"] == "PEDIR REVISÃO" and any("administração vigente" in c for c in after["conflicts"]), after

@@ -59,6 +59,12 @@ class RulesTest(unittest.TestCase):
     def test_pending_document_never_approves(self):
         self.assertEqual(self.evaluate([*self.initial, {"status": "pending"}])["verdict"], "PEDIR REVISÃO")
 
+    def test_review_gap_names_documents_awaiting_human_confirmation(self):
+        waiting = {"status": "review", "name": "alteracao.pdf"}
+        result = self.evaluate([*self.initial, waiting])
+        self.assertEqual(result["verdict"], "PEDIR REVISÃO")
+        self.assertEqual(result["gaps"], ["Falta confirmação humana dos fatos de alteracao.pdf."])
+
     def test_discarded_document_does_not_block_valid_evidence(self):
         result = self.evaluate([*self.initial, {"status": "discarded", "facts": []}])
         self.assertEqual(result["verdict"], "APTO")
