@@ -141,3 +141,9 @@ class DossierTest(unittest.TestCase):
         result = dossier_context(context, docs, public)
         self.assertEqual(result["verdict"], "PEDIR REVISÃO")
         self.assertIn("grafia divergente, confirmar identidade", result["conflicts"][0])
+
+        blocked = dict(context, verdict="BLOQUEAR", conflicts=["Limite excedido"], evidence=[])
+        result = dossier_context(blocked, docs, public)
+        self.assertEqual(result["verdict"], "BLOQUEAR")
+        self.assertEqual(result["conflicts"][0], "Limite excedido")
+        self.assertIn("grafia divergente, confirmar identidade", result["conflicts"][1])

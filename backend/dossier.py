@@ -134,7 +134,7 @@ def dossier_context(result, documents, public):
             for a in current:
                 if a["effectiveOn"] == latest and a["source"] not in result["evidence"]:
                     result["evidence"].append(dict(a["source"]))
-            if accent_only or result["verdict"] == "APTO":
+            if result["verdict"] == "APTO":
                 result["verdict"] = "PEDIR REVISÃO"
     return result
 
