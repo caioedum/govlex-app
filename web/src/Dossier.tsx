@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Building2, Check, CircleAlert, FileText, History, Layers3, Plus, ShieldCheck, Sparkles, Upload } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Building2, Check, CircleAlert, FileText, History, Layers3, Plus, Scale, ShieldCheck, Sparkles, Upload } from 'lucide-react';
 import ActDateInput, { displayDate, parseActDate } from './ActDateInput';
 
 type Source = { docId: string; name: string; page: number; excerpt: string; sha256: string; collectedAt: string; reviewer?: string; url: string };
@@ -315,7 +315,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
     });
   }
   return <div className="product">
-    <header className="product-top"><div className="brand"><span className="logo"><ShieldCheck size={23} /></span><div><strong>GovLex<span>.</span></strong><small>PODERES</small></div></div>
+    <header className="product-top"><div className="brand"><span className="logo"><Scale size={22} /></span><div><strong>GovLex</strong><small>PODERES</small></div></div>
       <button className="button subtle" onClick={onExample}>Abrir caso de exemplo <ArrowUpRight size={15} /></button></header>
     <main>
       <div className="eyebrow"><span /> GOVERNANÇA DE ASSINATURAS</div>
@@ -382,7 +382,8 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
             <button className="button subtle" onClick={ask} disabled={!!busy || !matchesDecision}><Sparkles size={15} /> Consultar assistente</button>
             {agent && <p className="agent-text">{agent}</p>}
           </div><div><h3>Fontes da decisão</h3>{decision.evidence.map((e, i) => <Evidence key={i} source={e} />)}
-            <form className="report-form" onSubmit={e => { e.preventDefault(); void report(); }}>
+            <form className="report-form report-panel" onSubmit={e => { e.preventDefault(); void report(); }}>
+              <h3>Laudo de verificação</h3><p>Registra a decisão, as fontes e a identificação do revisor.</p>
               <label>Revisor responsável pelo laudo<input required minLength={2} maxLength={100} value={emitter} onChange={e => setEmitter(e.target.value)} /></label>
               <button className="button primary" disabled={!!busy || !matchesDecision}><ArrowDownToLine size={16} /> Baixar laudo PDF</button>
             </form></div></div>}

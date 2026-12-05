@@ -131,6 +131,7 @@ class DossierTest(unittest.TestCase):
         text = "".join(p.extract_text() for p in pdf.pages)
         for expected in ("PEDIR REVISÃO", "Revisor de emissão", "Ana Revisora", "f" * 64):
             self.assertIn(expected, text)
+        self.assertIn("Laudo de verificação", text)
 
     def test_qsa_accent_difference_requires_identity_review(self):
         context = dict(company=CNPJ, verdict="APTO", date="2026-03-02", draft=None,

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, BookOpen, Building2, Check, ChevronDown,
   CircleAlert, FileSignature, FileText, History, Layers3, LoaderCircle, RotateCcw,
-  ScanLine, ShieldCheck, Sparkles, Upload,
+  Scale, ScanLine, ShieldCheck, Sparkles, Upload,
 } from 'lucide-react';
 import './style.css';
 import Dossier from './Dossier';
@@ -171,7 +171,7 @@ function App({ onBack }: { onBack: () => void }) {
 
   return <div className="app">
     <aside className="sidebar">
-      <div className="brand"><span className="logo"><ShieldCheck size={23} /></span><div><strong>GovLex<span>.</span></strong><small>PODERES</small></div></div>
+      <div className="brand"><span className="logo"><Scale size={22} /></span><div><strong>GovLex</strong><small>PODERES</small></div></div>
       <div className="nav-caption">ESPAÇO DE TRABALHO</div>
       <nav aria-label="Painéis">
         {panels.map(({ label, Icon }) => <button key={label} className={panel === label ? 'active' : ''} aria-current={panel === label ? 'page' : undefined}
