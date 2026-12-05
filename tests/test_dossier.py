@@ -17,11 +17,26 @@ class DossierTest(unittest.TestCase):
         app = Service(store, model=Mock())
         pages = ["x" * 24_100, "O mandato foi expressamente revogado nesta cláusula."]
         row = dict(docId="test", name="mandato.pdf", dossierCompany=CNPJ, status="pending")
+        store.put("sessão", "doc#test", row)
         with patch("backend.service.pages_of", return_value=pages), patch("backend.service.classify") as classify:
             processed = app.process("sessão", row, b"pdf")
         self.assertEqual(classify.call_args.args[1], ["x" * 24_000])
         self.assertEqual(store.load_pages("sessão", processed), pages)
         self.assertIn("todas as páginas", processed["warnings"][0])
+
+    def test_duplicate_ingestion_cannot_replace_confirmed_review(self):
+        store = Memory()
+        app = Service(store)
+        original = dict(docId="test", name="mandato.pdf", dossierCompany=CNPJ, status="pending")
+        store.put("sessão", "doc#test", original)
+        with patch("backend.service.pages_of", return_value=["texto inteiro"]):
+            review = app.process("sessão", dict(original, versionId="s3-v1"), b"pdf", expected=original)
+            confirmed = dict(review, status="ready", facts=[{"reviewed": True}])
+            self.assertTrue(store.replace("sessão", "doc#test", review, confirmed))
+            duplicate = app.process("sessão", dict(original, versionId="s3-v1"), b"pdf", expected=original)
+        self.assertEqual(duplicate, confirmed)
+        self.assertEqual(store.get("sessão", "doc#test"), confirmed)
+        self.assertEqual(len(store.list("sessão", "audit#")), 1)
 
     def test_invalid_model_kinds_do_not_enter_review_form(self):
         facts = [{"kind": "constructor"}, {"kind": []}, {"kind": "draft", "signer": "Camila"}]

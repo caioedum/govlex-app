@@ -9,6 +9,7 @@ import os
 import re
 from datetime import date, datetime, timezone
 from pathlib import Path
+from threading import Lock
 from uuid import uuid4
 
 from pypdf import PdfReader
@@ -52,9 +53,18 @@ class Memory:
         self.rows = {}
         self.files = {}
         self.text = {}
+        self.lock = Lock()
 
     def put(self, session, key, row):
-        self.rows[(session, key)] = row
+        with self.lock:
+            self.rows[(session, key)] = row
+
+    def replace(self, session, key, expected, row):
+        with self.lock:
+            if self.rows.get((session, key)) != expected:
+                return False
+            self.rows[(session, key)] = row
+            return True
 
     def get(self, session, key):
         return self.rows.get((session, key))
@@ -104,9 +114,9 @@ class Service:
             raise
         return self.store.get(session, "doc#" + row["docId"])
 
-    def process(self, session, row, pdf, ocr=None):
+    def process(self, session, row, pdf, ocr=None, expected=None):
         if row.get("dossierCompany"):
-            return self.process_dossier(session, row, pdf, ocr)
+            return self.process_dossier(session, row, pdf, ocr, row if expected is None else expected)
         try:
             method = "corpus sintético"
             if self.model:
@@ -128,7 +138,7 @@ class Service:
         self.store.put(session, "doc#" + row["docId"], row)
         return row
 
-    def process_dossier(self, session, row, pdf, ocr):
+    def process_dossier(self, session, row, pdf, ocr, expected):
         pages, proposal = [], {}
         warnings = []
         try:
@@ -160,7 +170,9 @@ class Service:
             warnings.append("O CNPJ sugerido não coincide com o CNPJ do dossiê. Confirme a empresa representada.")
         text_key = self.store.save_pages(session, row, pages)
         row = dict(row, status="review", textKey=text_key, proposal=proposal, warnings=warnings)
-        self.store.put(session, "doc#" + row["docId"], row)
+        key = "doc#" + row["docId"]
+        if not self.store.replace(session, key, expected, row):
+            return self.store.get(session, key)
         self.audit(session, "Documento aguardando revisão", docId=row["docId"], name=row["name"])
         return row
 
@@ -266,8 +278,10 @@ class Service:
                                           document_type, company)
                 except (ValueError, KeyError, TypeError, AttributeError) as e:
                     return 422, {"error": str(e) if isinstance(e, ValueError) else "Preencha os campos obrigatórios."}
-                self.store.put(sid, key, dict(doc, status="ready", facts=facts, documentType=document_type,
-                                              reviewer=reviewer, reviewedAt=reviewed))
+                if not self.store.replace(sid, key, doc, dict(doc, status="ready", facts=facts,
+                                                            documentType=document_type, reviewer=reviewer,
+                                                            reviewedAt=reviewed)):
+                    return 409, {"error": "O documento mudou. Atualize antes de confirmar."}
                 self.audit(sid, "Fatos confirmados por revisão humana", docId=doc["docId"],
                            name=doc["name"], reviewer=reviewer)
                 return 200, {"status": "ready"}

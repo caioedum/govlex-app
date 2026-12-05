@@ -8,6 +8,7 @@ from uuid import uuid4
 import boto3
 from boto3.dynamodb.conditions import Key
 from botocore.config import Config
+from botocore.exceptions import ClientError
 
 from .service import Service, response
 
@@ -21,8 +22,25 @@ class Cloud:
         self.table = boto3.resource("dynamodb", region_name=REGION).Table(os.environ["CONTEXT_TABLE"])
 
     def put(self, session, key, row):
-        self.table.put_item(Item={"session": session, "key": key, "payload": json.dumps(row, ensure_ascii=False),
-                                  "expires": int(time.time()) + 86400})
+        self.table.put_item(Item=self.item(session, key, row))
+
+    @staticmethod
+    def item(session, key, row):
+        return {"session": session, "key": key, "payload": json.dumps(row, ensure_ascii=False),
+                "expires": int(time.time()) + 86400}
+
+    def replace(self, session, key, expected, row):
+        try:
+            self.table.put_item(Item=self.item(session, key, row),
+                                ConditionExpression="#payload = :expected AND #expires > :now",
+                                ExpressionAttributeNames={"#payload": "payload", "#expires": "expires"},
+                                ExpressionAttributeValues={":expected": json.dumps(expected, ensure_ascii=False),
+                                                           ":now": int(time.time())})
+        except ClientError as error:
+            if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
+                return False
+            raise
+        return True
 
     def get(self, session, key):
         result = self.table.get_item(Key={"session": session, "key": key}, ConsistentRead=True).get("Item")
@@ -125,6 +143,7 @@ def ingest(event, _context):
         row = app.store.get(session, "doc#" + filename.removesuffix(".pdf"))
         if not row or row["status"] != "pending":
             continue
-        row["versionId"] = obj["versionId"]
-        app.process(session, row, app.store.pdf(session, row),
-                    lambda count: ocr(app.store.bucket, key, row["versionId"], count))
+        version = obj["versionId"]
+        item = dict(row, versionId=version)
+        app.process(session, item, app.store.pdf(session, item),
+                    lambda count: ocr(app.store.bucket, key, version, count), expected=row)
