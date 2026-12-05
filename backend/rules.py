@@ -12,7 +12,10 @@ def evaluate(documents, company, case_id, on):
         fact for doc in documents if doc["status"] == "ready"
         for fact in doc["facts"] if fact["company"] == company
     ]
-    facts = [dict(f, proxyId=proxy_key(f["proxyId"])) if "proxyId" in f else f for f in facts]
+    facts = sorted(
+        (dict(f, proxyId=proxy_key(f["proxyId"])) if "proxyId" in f else f for f in facts),
+        key=lambda f: (f["source"]["docId"], f["source"]["page"], f["source"]["excerpt"]),
+    )
     evidence, conflicts, gaps = {}, [], []
     result = {
         "company": company, "caseId": case_id, "date": on,
@@ -68,8 +71,12 @@ def evaluate(documents, company, case_id, on):
         cite(*proxies)
         return finish()
 
-    review, blocked = [], []
+    review, blocked, candidate_gaps = [], [], []
+    base_evidence = evidence.copy()
+    rejected_evidence = {}
     for proxy in proxies:
+        rejected_evidence.update(evidence)
+        evidence = base_evidence.copy()
         cite(proxy)
         versions = [f for f in facts if f["kind"] == "proxy" and f["proxyId"] == proxy["proxyId"]]
         if any({k: v for k, v in f.items() if k != "source"} !=
@@ -90,7 +97,7 @@ def evaluate(documents, company, case_id, on):
             continue
         admins_at_grant = [f for f in appointments if f["effectiveOn"] <= proxy["effectiveOn"]]
         if not admins_at_grant:
-            gaps.append(f'{proxy["proxyId"]}: falta registro da administração na data da outorga.')
+            candidate_gaps.append(f'{proxy["proxyId"]}: falta registro da administração na data da outorga.')
             continue
         inception = [
             f for f in admins_at_grant if f["effectiveOn"] == admins_at_grant[-1]["effectiveOn"]
@@ -109,8 +116,9 @@ def evaluate(documents, company, case_id, on):
             value = f'{proxy["limitCents"] / 100:,.2f}'.translate(str.maketrans(",.", ".,"))
             blocked.append(f'{proxy["proxyId"]}: valor da minuta excede o limite de R$ {value}.')
             continue
-        if not gaps:
-            return finish("APTO")
+        return finish("APTO")
 
+    evidence = rejected_evidence | evidence
+    gaps.extend(dict.fromkeys(candidate_gaps))
     conflicts.extend(dict.fromkeys(review + blocked))
     return finish("BLOQUEAR" if blocked and not review and not gaps else "PEDIR REVISÃO")

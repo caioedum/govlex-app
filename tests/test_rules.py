@@ -70,6 +70,19 @@ class RulesTest(unittest.TestCase):
         other["facts"][0]["limitCents"] = 12
         self.assertIn("divergem", self.evaluate([other, *self.initial])["conflicts"][0])
 
+    def test_gap_in_one_proxy_never_overrides_separate_valid_proxy(self):
+        incomplete = record("procuracao.pdf")
+        incomplete["facts"][0].update(proxyId="INCOMPLETA", effectiveOn="2025-12-01")
+        incomplete["facts"][0]["source"]["docId"] = "a-incompleta.pdf"
+        forward = self.evaluate([incomplete, *self.initial])
+        backward = self.evaluate([*reversed(self.initial), incomplete])
+        self.assertEqual(forward, backward)
+        self.assertEqual(forward["verdict"], "APTO")
+        self.assertEqual(forward["gaps"], [])
+        self.assertNotIn("a-incompleta.pdf", {e["docId"] for e in forward["evidence"]})
+        no_valid = self.evaluate([self.admin, self.draft, incomplete])
+        self.assertIn("falta registro", no_valid["gaps"][0])
+
     def test_other_company_proxy_does_not_apply(self):
         self.proxy["facts"][0]["company"] = "OUTRA"
         self.assertIn("Nenhuma procuração", self.evaluate()["gaps"][0])
