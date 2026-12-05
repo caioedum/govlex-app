@@ -118,3 +118,14 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(result["verdict"], "PEDIR REVISÃO")
         self.assertIn("grafia divergente, confirmar identidade", result["conflicts"][0])
         self.assertIn("variant.pdf", {e["docId"] for e in result["evidence"]})
+
+    def test_signer_spelling_variant_does_not_override_exact_verdict(self):
+        variant = record("procuracao.pdf")
+        variant["facts"][0].update(delegate="Heléna Costa", proxyId="P-018", expiresOn="2026-11-01")
+        variant["facts"][0]["source"]["docId"] = "a-variant.pdf"
+        for amount, expected in ((40_000_000, "APTO"), (60_000_000, "BLOQUEAR")):
+            with self.subTest(expected=expected):
+                self.draft["facts"][0]["amountCents"] = amount
+                result = self.evaluate([variant, *self.initial])
+                self.assertEqual(result["verdict"], expected)
+                self.assertNotIn("a-variant.pdf", {e["docId"] for e in result["evidence"]})

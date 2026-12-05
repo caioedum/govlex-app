@@ -97,13 +97,16 @@ def evaluate(documents, company, case_id, on):
     spelling_variants = [
         f for f in facts if f["kind"] == "proxy" and accent_variant(name_key(f["delegate"]), signer)
     ]
-    if spelling_variants:
-        cite(*spelling_variants)
-        conflicts.append(f"Signatário da minuta e outorgado: {NAME_CONFLICT}.")
-    elif not proxies:
+    def cite_spelling_variants():
+        if spelling_variants:
+            cite(*spelling_variants)
+            conflicts.append(f"Signatário da minuta e outorgado: {NAME_CONFLICT}.")
+
+    if not proxies and not spelling_variants:
         gaps.append("Nenhuma procuração foi localizada para o signatário da minuta.")
     if gaps or conflicts:
         cite(*proxies)
+        cite_spelling_variants()
         return finish()
 
     review, blocked, candidate_gaps, identity_conflicts = [], [], [], []
@@ -170,4 +173,7 @@ def evaluate(documents, company, case_id, on):
     evidence = rejected_evidence | evidence
     gaps.extend(dict.fromkeys(candidate_gaps))
     conflicts.extend(dict.fromkeys(identity_conflicts + review + blocked))
-    return finish("BLOQUEAR" if blocked and not (identity_conflicts or review or gaps) else "PEDIR REVISÃO")
+    if blocked and not (identity_conflicts or review or gaps):
+        return finish("BLOQUEAR")
+    cite_spelling_variants()
+    return finish()
