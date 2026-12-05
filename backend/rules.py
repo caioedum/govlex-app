@@ -25,8 +25,17 @@ def admin_keys(fact):
     return frozenset(name_key(name) for name in fact["admins"])
 
 
+def act_key(value):
+    key = name_key(value)
+    if key in {"contrato de fornecimento", "contratos de fornecimento",
+               "assinar contrato de fornecimento", "assinar contratos de fornecimento"}:
+        return "fornecimento"
+    return key
+
+
 def proxy_values(fact):
-    return {k: name_key(v) if k in ("grantor", "delegate") else v
+    return {k: name_key(v) if k in ("grantor", "delegate")
+            else frozenset(map(act_key, v)) if k == "acts" else v
             for k, v in fact.items() if k != "source"}
 
 
@@ -159,7 +168,7 @@ def evaluate(documents, company, case_id, on):
         if grantor not in current_admins:
             review.append(f'{proxy["proxyId"]}: outorgante não consta na administração vigente; confirme se os poderes subsistem.')
             continue
-        if draft["act"] not in proxy["acts"]:
+        if act_key(draft["act"]) not in map(act_key, proxy["acts"]):
             blocked.append(f'{proxy["proxyId"]}: o poder específico para este ato não consta.')
             continue
         if draft["amountCents"] > proxy["limitCents"]:
