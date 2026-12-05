@@ -15,7 +15,7 @@ from pypdf import PdfReader
 
 from .dossier import DOCUMENT_KINDS, cases_for, cnpj, dossier_context, dossier_facts, public_qsa, report_pdf
 from .fixtures import BASELINE, CASES, COMPANY, DOCUMENTS, TODAY
-from .intelligence import SCHEMAS, classify, explain, extract, verified_facts
+from .intelligence import EXTRACTION_LIMIT, SCHEMAS, classify, explain, extract, verified_facts
 from .rules import evaluate
 
 LOG = logging.getLogger(__name__)
@@ -51,6 +51,7 @@ class Memory:
     def __init__(self):
         self.rows = {}
         self.files = {}
+        self.text = {}
 
     def put(self, session, key, row):
         self.rows[(session, key)] = row
@@ -69,6 +70,16 @@ class Memory:
 
     def pdf(self, session, doc):
         return self.files[session, doc["docId"]]
+
+    def save_pages(self, session, doc, pages):
+        key = uuid4().hex
+        self.text[session, key] = pages
+        return key
+
+    def load_pages(self, session, doc):
+        if "textKey" not in doc:
+            return doc.get("pages", [])
+        return self.text[session, doc["textKey"]]
 
 
 class Service:
@@ -124,15 +135,21 @@ class Service:
             pages = pages_of(pdf)
             if ocr and any(len(p.strip()) < 20 for p in pages):
                 pages = ocr(len(pages))
-            if sum(map(len, pages)) > 24_000:
-                pages = []
-                raise ValueError("Conteúdo excede o limite")
         except Exception as error:
             LOG.warning("Leitura inconclusiva doc=%s tipo=%s", row["docId"], type(error).__name__)
             warnings.append("O texto do PDF não pôde ser recuperado com segurança.")
         if pages and self.model:
             try:
-                parsed = classify(self.model, pages)
+                model_pages = []
+                remaining = EXTRACTION_LIMIT
+                for page in pages:
+                    if not remaining:
+                        break
+                    model_pages.append(page[:remaining])
+                    remaining -= len(model_pages[-1])
+                if len(model_pages) < len(pages) or remaining == 0 and sum(map(len, pages)) > EXTRACTION_LIMIT:
+                    warnings.append("A sugestão da IA cobre apenas o início; todas as páginas estão disponíveis para revisão.")
+                parsed = classify(self.model, model_pages)
                 if isinstance(parsed, dict):
                     proposal = safe_proposal(parsed)
             except Exception as error:
@@ -141,7 +158,8 @@ class Service:
             warnings.append("A extração não retornou fatos completos. Preencha os campos a partir do PDF.")
         if proposal.get("company") and proposal["company"] != row["dossierCompany"]:
             warnings.append("O CNPJ sugerido não coincide com o CNPJ do dossiê. Confirme a empresa representada.")
-        row = dict(row, status="review", pages=pages, proposal=proposal, warnings=warnings)
+        text_key = self.store.save_pages(session, row, pages)
+        row = dict(row, status="review", textKey=text_key, proposal=proposal, warnings=warnings)
         self.store.put(session, "doc#" + row["docId"], row)
         self.audit(session, "Documento aguardando revisão", docId=row["docId"], name=row["name"])
         return row
@@ -234,7 +252,7 @@ class Service:
             if not doc:
                 return 404, {"error": "Documento não localizado."}
             if method == "GET" and doc["status"] in ("review", "ready"):
-                return 200, dict(source_of(doc), status=doc["status"], pages=doc.get("pages", []),
+                return 200, dict(source_of(doc), status=doc["status"], pages=self.store.load_pages(sid, doc),
                                  proposal=doc.get("proposal", {}), warnings=doc.get("warnings", []),
                                  facts=doc["facts"], reviewer=doc.get("reviewer"),
                                  documentType=doc.get("documentType"), url=self.store.link(sid, doc))
@@ -243,7 +261,7 @@ class Service:
                     reviewer = reviewer_name(body.get("reviewer"))
                     reviewed = now()
                     document_type = body.get("documentType")
-                    facts = dossier_facts(body.get("facts"), doc["pages"],
+                    facts = dossier_facts(body.get("facts"), self.store.load_pages(sid, doc),
                                           dict(source_of(doc), reviewer=reviewer, reviewedAt=reviewed),
                                           document_type, company)
                 except (ValueError, KeyError, TypeError, AttributeError) as e:

@@ -3,6 +3,7 @@ import json
 import os
 import time
 from urllib.parse import unquote_plus
+from uuid import uuid4
 
 import boto3
 from boto3.dynamodb.conditions import Key
@@ -60,6 +61,17 @@ class Cloud:
 
     def pdf(self, session, doc):
         return self.s3.get_object(**self.object_params(session, doc))["Body"].read()
+
+    def save_pages(self, session, doc, pages):
+        key = f'review-text/{session}/{doc["docId"]}/{uuid4().hex}.json'
+        self.s3.put_object(Bucket=self.bucket, Key=key, Body=json.dumps(pages, ensure_ascii=False).encode(),
+                           ContentType="application/json")
+        return key
+
+    def load_pages(self, session, doc):
+        if "textKey" not in doc:
+            return doc.get("pages", [])
+        return json.load(self.s3.get_object(Bucket=self.bucket, Key=doc["textKey"])["Body"])
 
 
 def service():

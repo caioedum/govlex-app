@@ -3,6 +3,7 @@ import os
 from datetime import date
 
 MODEL = os.environ.get("MODEL_ID", "us.amazon.nova-pro-v1:0")
+EXTRACTION_LIMIT = 24_000
 SCHEMAS = {
     "appointment": {"effectiveOn": "date", "admins": "list"},
     "proxy": {"effectiveOn": "date", "expiresOn": "date", "proxyId": "text",
@@ -51,7 +52,7 @@ def verified_facts(raw, pages, source):
 
 
 def extraction(client, pages, prompt):
-    if sum(map(len, pages)) > 24_000:
+    if sum(map(len, pages)) > EXTRACTION_LIMIT:
         raise ValueError("O documento excede o limite de extração.")
     answer = client.converse(
         modelId=MODEL, system=[{"text": prompt}],

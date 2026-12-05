@@ -67,6 +67,7 @@ for (const fn of [apiFn, ingest]) {
 }
 docs.grantReadWrite(apiFn);
 docs.grantRead(ingest, 'incoming/*');
+docs.grantWrite(ingest, 'review-text/*');
 ingest.addToRolePolicy(new iam.PolicyStatement({
   actions: ['textract:StartDocumentTextDetection', 'textract:GetDocumentTextDetection'], resources: ['*'],
 }));

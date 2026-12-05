@@ -1,17 +1,28 @@
 import io
 import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from pypdf import PdfReader
 
 from backend.dossier import cnpj, dossier_context, dossier_facts, public_qsa, report_pdf
-from backend.service import Memory, safe_proposal
+from backend.service import Memory, Service, safe_proposal
 
 CNPJ = "33000167000101"
 
 
 class DossierTest(unittest.TestCase):
+    def test_full_page_text_remains_reviewable_after_model_cutoff(self):
+        store = Memory()
+        app = Service(store, model=Mock())
+        pages = ["x" * 24_100, "O mandato foi expressamente revogado nesta cláusula."]
+        row = dict(docId="test", name="mandato.pdf", dossierCompany=CNPJ, status="pending")
+        with patch("backend.service.pages_of", return_value=pages), patch("backend.service.classify") as classify:
+            processed = app.process("sessão", row, b"pdf")
+        self.assertEqual(classify.call_args.args[1], ["x" * 24_000])
+        self.assertEqual(store.load_pages("sessão", processed), pages)
+        self.assertIn("todas as páginas", processed["warnings"][0])
+
     def test_invalid_model_kinds_do_not_enter_review_form(self):
         facts = [{"kind": "constructor"}, {"kind": []}, {"kind": "draft", "signer": "Camila"}]
         proposal = safe_proposal({"documentType": "minuta", "company": CNPJ, "facts": facts})
