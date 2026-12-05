@@ -86,3 +86,11 @@ class RulesTest(unittest.TestCase):
     def test_other_company_proxy_does_not_apply(self):
         self.proxy["facts"][0]["company"] = "OUTRA"
         self.assertIn("Nenhuma procuração", self.evaluate()["gaps"][0])
+
+    def test_person_name_comparison_preserves_display_and_ignores_formatting(self):
+        self.admin["facts"][0]["admins"] = [" RAÚL   MENEZES "]
+        self.proxy["facts"][0].update(grantor="Raul Menezes", delegate="  HELÉNA COSTA")
+        duplicate = record("contrato-social.pdf")
+        result = self.evaluate([duplicate, *self.initial])
+        self.assertEqual(result["verdict"], "APTO")
+        self.assertEqual(result["draft"]["signer"], "Helena Costa")

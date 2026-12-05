@@ -2,13 +2,12 @@ import hashlib
 import json
 import re
 import time
-import unicodedata
 from datetime import date
 from textwrap import wrap
 from urllib.request import Request, urlopen
 
 from .intelligence import normalized, verified_facts
-from .rules import proxy_key
+from .rules import name_key, proxy_key
 
 DOCUMENT_KINDS = {
     "contrato_social": {"appointment"},
@@ -66,10 +65,6 @@ def cases_for(documents):
     }
 
 
-def name_key(value):
-    return normalized("".join(c for c in unicodedata.normalize("NFKD", value.casefold()) if not unicodedata.combining(c)))
-
-
 def public_qsa(store, company, fetch=urlopen, clock=time.time):
     ts = clock()
     cached = store.get("public-qsa", company)
@@ -104,7 +99,7 @@ def dossier_context(result, documents, public):
     company = result["company"]
     facts = [f for d in documents if d["status"] == "ready" for f in d["facts"] if f["company"] == company]
     signer = (result["draft"] or {}).get("signer")
-    proxies = [f for f in facts if f["kind"] == "proxy" and f["delegate"] == signer]
+    proxies = [f for f in facts if signer and f["kind"] == "proxy" and name_key(f["delegate"]) == name_key(signer)]
     proxy_ids = {proxy_key(p["proxyId"]) for p in proxies}
     events = [{"date": on, "type": "ato", "label": "Data do ato em análise"}]
 

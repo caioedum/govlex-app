@@ -1,8 +1,23 @@
+import unicodedata
 from datetime import date
 
 
 def proxy_key(value):
     return " ".join(value.split())
+
+
+def name_key(value):
+    return " ".join("".join(c for c in unicodedata.normalize("NFKD", value.casefold())
+                            if not unicodedata.combining(c)).split())
+
+
+def admin_keys(fact):
+    return frozenset(name_key(name) for name in fact["admins"])
+
+
+def proxy_values(fact):
+    return {k: name_key(v) if k in ("grantor", "delegate") else v
+            for k, v in fact.items() if k != "source"}
 
 
 def evaluate(documents, company, case_id, on):
@@ -60,10 +75,10 @@ def evaluate(documents, company, case_id, on):
             f for f in appointments if f["effectiveOn"] == appointments[-1]["effectiveOn"]
         ]
         cite(*current)
-        if len({tuple(sorted(f["admins"])) for f in current}) != 1:
+        if len({admin_keys(f) for f in current}) != 1:
             conflicts.append("Documentos da mesma vigência divergem sobre a administração.")
     proxies = [
-        f for f in facts if f["kind"] == "proxy" and f["delegate"] == draft["signer"]
+        f for f in facts if f["kind"] == "proxy" and name_key(f["delegate"]) == name_key(draft["signer"])
     ]
     if not proxies:
         gaps.append("Nenhuma procuração foi localizada para o signatário da minuta.")
@@ -79,8 +94,7 @@ def evaluate(documents, company, case_id, on):
         evidence = base_evidence.copy()
         cite(proxy)
         versions = [f for f in facts if f["kind"] == "proxy" and f["proxyId"] == proxy["proxyId"]]
-        if any({k: v for k, v in f.items() if k != "source"} !=
-               {k: v for k, v in proxy.items() if k != "source"} for f in versions):
+        if any(proxy_values(f) != proxy_values(proxy) for f in versions):
             cite(*versions)
             review.append(f'{proxy["proxyId"]}: documentos divergem sobre a mesma procuração.')
             continue
@@ -103,10 +117,11 @@ def evaluate(documents, company, case_id, on):
             f for f in admins_at_grant if f["effectiveOn"] == admins_at_grant[-1]["effectiveOn"]
         ]
         cite(*inception)
-        if len({tuple(sorted(f["admins"])) for f in inception}) != 1 or proxy["grantor"] not in inception[0]["admins"]:
+        grantor = name_key(proxy["grantor"])
+        if len({admin_keys(f) for f in inception}) != 1 or grantor not in admin_keys(inception[0]):
             review.append(f'{proxy["proxyId"]}: outorgante não demonstrado na administração na data da outorga.')
             continue
-        if proxy["grantor"] not in current[0]["admins"]:
+        if grantor not in admin_keys(current[0]):
             review.append(f'{proxy["proxyId"]}: outorgante não consta na administração vigente; confirme se os poderes subsistem.')
             continue
         if draft["act"] not in proxy["acts"]:
