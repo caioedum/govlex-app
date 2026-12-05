@@ -1,1 +1,76 @@
-# govlex-app
+# GovLex Poderes · Equipe GovFlex
+
+**Quem pode assinar isto?** Antes de enviar uma minuta, o jurídico precisa comprovar que o signatário tem poderes para aquele ato, valor e data. O contrato social, as alterações e a procuração podem ser consultados separadamente, mas só seu cruzamento com a minuta responde à pergunta. O protótipo mostra o vínculo verificável e destaca o que precisa de revisão humana.
+
+[Pitch de quatro slides](docs/pitch.pdf) · [Roteiro de quatro minutos](docs/demo.md)
+
+## Demonstração
+
+Empresa, pessoas, valores e documentos são **simulados**. Comece com CT-400, consulte o assistente e abra a procuração na página 2. Troque o perfil para **Gestor**, baixe e envie `alteracao.pdf` na seção **Teste de mudança**; a minuta é reavaliada, sem trocar de caso. Use **Auditoria** para mostrar consultas e upload, ou **Reiniciar demo** para criar uma sessão limpa.
+
+| Teste | Entrada | Esperado | Observado na API local com Bedrock real | Fonte verificável |
+| --- | --- | --- | --- | --- |
+| T1 | CT-400, Helena, R$ 400 mil; P-017 cobre R$ 500 mil; Raul vigente | APTO | APTO | `minuta-400.pdf`, `procuracao.pdf` e `contrato-social.pdf`, p. 2 |
+| T2a | Mesmo caso; upload de alteração que substitui Raul em 04/12/2026 | PEDIR REVISÃO, conflito de vigência | PEDIR REVISÃO | `alteracao.pdf`, p. 2, junto às fontes de T1 |
+| T2b | CT-600, R$ 600 mil antes da alteração | BLOQUEAR por limite | BLOQUEAR | `minuta-600.pdf` e `procuracao.pdf`, p. 2 |
+| T2c | CT-SEM, Bruno, sem procuração encontrada | PEDIR REVISÃO, lacuna | PEDIR REVISÃO | `minuta-sem.pdf`, p. 2; ausência sinalizada no acervo da sessão |
+
+O E2E abre os PDFs vinculados, valida página e SHA-256, e prova as chamadas de ferramenta em T1/T2a. O gerador do corpus coloca as cláusulas na página 2 propositalmente. Modelo exercitado: `us.amazon.nova-pro-v1:0`.
+
+## COGFRA e arquitetura
+
+| Pergunta | Implementação |
+| --- | --- |
+| **Capture** | PDF no S3 privado e versionado; ID, página, trecho literal, SHA-256 e data de coleta; link assinado para a versão por 15 minutos. |
+| **Organize** | No DynamoDB os documentos e seus fatos são agrupados por sessão; o motor liga ID empresarial, procuração, outorgante, signatário e ato. |
+| **Govern** | Chave compartilhada para acesso à demo, somente dados sintéticos, trilha de consultas e uploads, revisão humana. O seletor Analista/Gestor simula perfis; **não é autenticação individual**. |
+| **Freshness** | Regras comparam vigência na data do ato e administração na data da outorga. A data de coleta não determina qual cláusula está vigente. |
+| **Retrieve** | Context API devolve veredito, evidências aplicáveis, lacunas e conflitos. Ausência de prova não equivale a prova de falta de poderes. |
+| **Agents** | Bedrock Converse chama `check_signing_authority` durante a execução e explica o contexto. A resposta da ferramenta, não o texto gerado, alimenta os cartões. |
+
+`React + Vite → CloudFront (origens S3 privado e HTTP API Gateway) → Lambda Python → DynamoDB/S3/Bedrock`.
+Uploads novos gravam PDF no S3 e disparam a Lambda de ingestão: pypdf, Textract para páginas sem texto e Bedrock para extração estruturada. Um trecho deve estar literalmente na página indicada para ser aceito. Em caso de extração inválida, apenas PDFs idênticos ao corpus sintético podem usar as anotações conhecidas; o restante pede revisão. O acervo inicial usa anotações sintéticas verificadas contra os próprios PDFs.
+
+## Executar localmente
+
+Requer Python 3.10+ e Node.js 20+. Em uma instalação nova:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python3 -m pip install -r requirements.txt
+npm ci
+python3 scripts/make_fixtures.py
+python3 -m backend.local --bedrock
+```
+
+Em outro terminal, rode `npm run dev` e abra `http://127.0.0.1:5173`. A API local usa armazenamento em memória. `--bedrock` usa credenciais disponíveis no ambiente/perfil AWS com acesso ao modelo em `us-east-1`; não coloque chaves no projeto. Sem essa flag, os PDFs do corpus e as regras funcionam sem internet, mas o assistente fica explicitamente indisponível.
+
+```sh
+python3 -m unittest discover -s tests -v
+python3 scripts/e2e.py http://127.0.0.1:8080
+# Para a API iniciada sem --bedrock:
+python3 scripts/e2e.py http://127.0.0.1:8080 --offline
+```
+
+## Release na AWS
+
+O CDK usa as permissões da sessão de deploy e um bucket dedicado a artefatos, sem criar papéis de bootstrap administrativos. Requer acesso a CloudFormation, S3, IAM, Lambda, DynamoDB, API Gateway, CloudFront e permissões de invocação do modelo; o deploy não usa as credenciais do navegador. Em Bash, com as dependências acima instaladas:
+
+```sh
+npm run prepare:release
+npm run cdk -- deploy GovLexPoderesRelease
+read -rs GOVLEX_DEMO_KEY  # chave de demo com pelo menos 24 caracteres
+export GOVLEX_DEMO_KEY
+npm run cdk -- deploy GovLexPoderes --parameters DemoKey="$GOVLEX_DEMO_KEY"
+# Use o output SiteUrl, ou ApiUrl sem o sufixo /api:
+python3 scripts/e2e.py "$SITE_URL"
+```
+
+`SiteUrl` e `ApiUrl` são outputs do stack de aplicação. Compartilhe a chave com a banca por canal privado, nunca em links, commits ou prints. CloudFront não guarda respostas da API em cache. Sessões do DynamoDB expiram em 24 horas; documentos passam por ciclo de vida do S3. O app não efetua assinaturas nem aceita dados reais na demonstração.
+
+## Limitações
+
+- **Política demonstrativa:** ex-administrador pede revisão, não implica revogação automática. Assinaturas conjuntas, poderes implícitos, cadeias de substabelecimento e completude do acervo não são comprovados pelo protótipo.
+- A extração verifica a origem literal do trecho, não prova que sua interpretação pelo modelo está correta. A IA pode errar ao explicar; abra as fontes antes de agir.
+- Escopo fixo da Aurora fictícia e três minutas; não é integração com registro público nem parecer jurídico. O OCR na AWS é opcional e não faz parte da prova E2E local.
