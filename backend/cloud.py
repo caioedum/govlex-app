@@ -29,15 +29,25 @@ class Cloud:
         return {"session": session, "key": key, "payload": json.dumps(row, ensure_ascii=False),
                 "expires": int(time.time()) + 86400}
 
-    def replace(self, session, key, expected, row):
+    def replace(self, session, key, expected, row, audit=None):
+        put = dict(Item=self.item(session, key, row),
+                   ConditionExpression="#payload = :expected AND #expires > :now",
+                   ExpressionAttributeNames={"#payload": "payload", "#expires": "expires"},
+                   ExpressionAttributeValues={":expected": json.dumps(expected, ensure_ascii=False),
+                                              ":now": int(time.time())})
         try:
-            self.table.put_item(Item=self.item(session, key, row),
-                                ConditionExpression="#payload = :expected AND #expires > :now",
-                                ExpressionAttributeNames={"#payload": "payload", "#expires": "expires"},
-                                ExpressionAttributeValues={":expected": json.dumps(expected, ensure_ascii=False),
-                                                           ":now": int(time.time())})
+            if audit is None:
+                self.table.put_item(**put)
+            else:
+                change = {"Put": dict(TableName=self.table.name, **put)}
+                trail = {"Put": dict(TableName=self.table.name, Item=self.item(session, *audit))}
+                self.table.meta.client.transact_write_items(TransactItems=[change, trail])
         except ClientError as error:
-            if error.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            code = error.response["Error"]["Code"]
+            reasons = error.response.get("CancellationReasons") or []
+            if (code == "ConditionalCheckFailedException" or
+                    (code == "TransactionCanceledException" and reasons
+                     and reasons[0].get("Code") == "ConditionalCheckFailed")):
                 return False
             raise
         return True

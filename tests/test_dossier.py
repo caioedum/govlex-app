@@ -54,6 +54,27 @@ class DossierTest(unittest.TestCase):
         self.assertEqual((audit["action"], audit["reviewer"], audit["reason"]),
                          ("Documento descartado", "Laura", "Outra empresa"))
         self.assertEqual(app.dispatch("GET", f"/api/sessions/{session}/pdf/{doc_id}", {}, {})[0], 404)
+        self.assertEqual(app.dispatch("POST", path, {}, {"reviewer": "Laura", "reason": "Outra empresa"})[0], 409)
+        self.assertEqual(store.list(session, "audit#"), [audit])
+
+    def test_discard_does_not_apply_when_audit_cannot_be_written(self):
+        store = Memory()
+        app = Service(store)
+        session, doc_id = "1" * 32, "2" * 32
+        key = "doc#" + doc_id
+        row = dict(docId=doc_id, name="empresa-errada.pdf", sha256="a" * 64,
+                   collectedAt="2026-12-05", status="review", facts=[])
+        store.put(session, "session", {"company": CNPJ})
+        store.put(session, key, row)
+        path = f"/api/sessions/{session}/documents/{doc_id}/discard"
+        body = {"reviewer": "Laura", "reason": "Outra empresa"}
+        with patch.object(app, "audit_entry", side_effect=RuntimeError("Auditoria indisponível")):
+            with self.assertRaisesRegex(RuntimeError, "Auditoria indisponível"):
+                app.dispatch("POST", path, {}, body)
+        self.assertEqual(store.get(session, key), row)
+        self.assertEqual(store.list(session, "audit#"), [])
+        self.assertEqual(app.dispatch("POST", path, {}, body), (200, {"status": "discarded"}))
+        self.assertEqual(store.list(session, "audit#")[0]["reason"], body["reason"])
 
     def test_invalid_model_kinds_do_not_enter_review_form(self):
         facts = [{"kind": "constructor"}, {"kind": []}, {"kind": "draft", "signer": "Camila"}]

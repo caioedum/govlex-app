@@ -59,11 +59,15 @@ class Memory:
         with self.lock:
             self.rows[(session, key)] = row
 
-    def replace(self, session, key, expected, row):
+    def replace(self, session, key, expected, row, audit=None):
         with self.lock:
             if self.rows.get((session, key)) != expected:
                 return False
-            self.rows[(session, key)] = row
+            updates = {(session, key): row}
+            if audit is not None:
+                audit_key, entry = audit
+                updates[session, audit_key] = entry
+            self.rows.update(updates)
             return True
 
     def get(self, session, key):
@@ -176,10 +180,13 @@ class Service:
         self.audit(session, "Documento aguardando revisão", docId=row["docId"], name=row["name"])
         return row
 
-    def audit(self, session, action, **data):
+    @staticmethod
+    def audit_entry(action, **data):
         stamp = now()
-        self.store.put(session, "audit#" + stamp + "#" + uuid4().hex,
-                       dict(action=action, at=stamp, **data))
+        return "audit#" + stamp + "#" + uuid4().hex, dict(action=action, at=stamp, **data)
+
+    def audit(self, session, action, **data):
+        self.store.put(session, *self.audit_entry(action, **data))
 
     def context(self, session, case, on, company=None):
         documents = self.store.list(session, "doc#")
@@ -274,10 +281,10 @@ class Service:
             except ValueError as e:
                 return 422, {"error": str(e)}
             discarded = dict(source_of(doc), status="discarded", facts=[], reviewer=reviewer)
-            if not self.store.replace(sid, key, doc, discarded):
+            audit = self.audit_entry("Documento descartado", name=doc["name"], docId=doc["docId"],
+                                     reviewer=reviewer, reason=reason.strip())
+            if not self.store.replace(sid, key, doc, discarded, audit=audit):
                 return 409, {"error": "O documento mudou. Atualize antes de descartar."}
-            self.audit(sid, "Documento descartado", name=doc["name"], docId=doc["docId"],
-                       reviewer=reviewer, reason=reason.strip())
             return 200, {"status": "discarded"}
         if company and len(target) == 2 and target[0] == "documents" and ID.fullmatch(target[1]):
             key = "doc#" + target[1]
