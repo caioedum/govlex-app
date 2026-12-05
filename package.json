@@ -1,0 +1,27 @@
+{
+  "name": "govlex-poderes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --config web/vite.config.ts",
+    "build": "tsc --noEmit -p web/tsconfig.json && vite build --config web/vite.config.ts",
+    "cdk": "cdk --app 'tsx infra/app.ts'",
+    "prepare:release": "sh scripts/prepare_release.sh"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.278.0",
+    "constructs": "^10.4.2",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "aws-cdk": "2.1149.0",
+    "tsx": "^4.19.2",
+    "typescript": "~5.8.3",
+    "vite": "^6.4.6"
+  }
+}

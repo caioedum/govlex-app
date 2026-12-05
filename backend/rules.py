@@ -18,7 +18,7 @@ def evaluate(documents, company, case_id, on):
     def cite(*items):
         for fact in items:
             source = fact["source"]
-            evidence[(source["docId"], source["page"], source["excerpt"])] = source
+            evidence[(source["docId"], source["page"], source["excerpt"])] = dict(source)
 
     def finish(verdict="PEDIR REVISÃO"):
         result.update(verdict=verdict, evidence=list(evidence.values()))
