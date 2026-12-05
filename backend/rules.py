@@ -1,0 +1,111 @@
+from datetime import date
+
+
+def evaluate(documents, company, case_id, on):
+    """Evaluate a point-in-time decision over extracted, source-backed facts."""
+    date.fromisoformat(on)
+    facts = [
+        fact for doc in documents if doc["status"] == "ready"
+        for fact in doc["facts"] if fact["company"] == company
+    ]
+    evidence, conflicts, gaps = {}, [], []
+    result = {
+        "company": company, "caseId": case_id, "date": on,
+        "verdict": "PEDIR REVISÃO", "conflicts": conflicts, "gaps": gaps,
+        "evidence": [], "draft": None,
+    }
+
+    def cite(*items):
+        for fact in items:
+            source = fact["source"]
+            evidence[(source["docId"], source["page"], source["excerpt"])] = source
+
+    def finish(verdict="PEDIR REVISÃO"):
+        result.update(verdict=verdict, evidence=list(evidence.values()))
+        return result
+
+    if any(doc["status"] != "ready" for doc in documents):
+        gaps.append("Há documentos em processamento ou com extração inconclusiva.")
+
+    drafts = [f for f in facts if f["kind"] == "draft" and f["caseId"] == case_id]
+    if len(drafts) != 1:
+        cite(*drafts)
+        if drafts:
+            conflicts.append("Mais de uma minuta corresponde ao mesmo identificador.")
+        else:
+            gaps.append("Minuta não localizada para este caso.")
+        return finish()
+    draft = drafts[0]
+    cite(draft)
+    result["draft"] = {
+        key: draft[key] for key in ("caseId", "signer", "act", "amountCents")
+    }
+
+    appointments = sorted(
+        (f for f in facts if f["kind"] == "appointment" and f["effectiveOn"] <= on),
+        key=lambda f: f["effectiveOn"],
+    )
+    if not appointments:
+        gaps.append("Não há composição de administração vigente na data do ato.")
+    else:
+        current = [
+            f for f in appointments if f["effectiveOn"] == appointments[-1]["effectiveOn"]
+        ]
+        cite(*current)
+        if len({tuple(sorted(f["admins"])) for f in current}) != 1:
+            conflicts.append("Documentos da mesma vigência divergem sobre a administração.")
+    proxies = [
+        f for f in facts if f["kind"] == "proxy" and f["delegate"] == draft["signer"]
+    ]
+    if not proxies:
+        gaps.append("Nenhuma procuração foi localizada para o signatário da minuta.")
+    if gaps or conflicts:
+        cite(*proxies)
+        return finish()
+
+    review, blocked = [], []
+    for proxy in proxies:
+        cite(proxy)
+        versions = [f for f in facts if f["kind"] == "proxy" and f["proxyId"] == proxy["proxyId"]]
+        if any({k: v for k, v in f.items() if k != "source"} !=
+               {k: v for k, v in proxy.items() if k != "source"} for f in versions):
+            cite(*versions)
+            review.append(f'{proxy["proxyId"]}: documentos divergem sobre a mesma procuração.')
+            continue
+        if not proxy["effectiveOn"] <= on <= proxy["expiresOn"]:
+            review.append(f'{proxy["proxyId"]}: procuração fora da vigência na data do ato.')
+            continue
+        revocations = [
+            f for f in facts if f["kind"] == "revocation" and
+            f["proxyId"] == proxy["proxyId"] and f["effectiveOn"] <= on
+        ]
+        if revocations:
+            cite(*revocations)
+            review.append(f'{proxy["proxyId"]}: revogação vigente localizada.')
+            continue
+        admins_at_grant = [f for f in appointments if f["effectiveOn"] <= proxy["effectiveOn"]]
+        if not admins_at_grant:
+            gaps.append(f'{proxy["proxyId"]}: falta registro da administração na data da outorga.')
+            continue
+        inception = [
+            f for f in admins_at_grant if f["effectiveOn"] == admins_at_grant[-1]["effectiveOn"]
+        ]
+        cite(*inception)
+        if len({tuple(sorted(f["admins"])) for f in inception}) != 1 or proxy["grantor"] not in inception[0]["admins"]:
+            review.append(f'{proxy["proxyId"]}: outorgante não demonstrado na administração na data da outorga.')
+            continue
+        if proxy["grantor"] not in current[0]["admins"]:
+            review.append(f'{proxy["proxyId"]}: outorgante não consta na administração vigente; confirme se os poderes subsistem.')
+            continue
+        if draft["act"] not in proxy["acts"]:
+            blocked.append(f'{proxy["proxyId"]}: o poder específico para este ato não consta.')
+            continue
+        if draft["amountCents"] > proxy["limitCents"]:
+            value = f'{proxy["limitCents"] / 100:,.2f}'.translate(str.maketrans(",.", ".,"))
+            blocked.append(f'{proxy["proxyId"]}: valor da minuta excede o limite de R$ {value}.')
+            continue
+        if not gaps:
+            return finish("APTO")
+
+    conflicts.extend(dict.fromkeys(review + blocked))
+    return finish("BLOQUEAR" if blocked and not review and not gaps else "PEDIR REVISÃO")

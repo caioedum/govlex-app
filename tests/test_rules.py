@@ -1,0 +1,69 @@
+import unittest
+
+from backend.fixtures import COMPANY, DOCUMENTS, TODAY
+from backend.rules import evaluate
+
+
+def record(name):
+    _, excerpt, fact = DOCUMENTS[name]
+    return {"status": "ready", "facts": [
+        dict(fact, company=COMPANY, source={"docId": name, "page": 2, "excerpt": excerpt})
+    ]}
+
+
+class RulesTest(unittest.TestCase):
+    def setUp(self):
+        self.admin = record("contrato-social.pdf")
+        self.proxy = record("procuracao.pdf")
+        self.draft = record("minuta-400.pdf")
+        self.initial = [self.admin, self.proxy, self.draft]
+
+    def evaluate(self, docs=None, case="CT-400", on=TODAY):
+        return evaluate(self.initial if docs is None else docs, COMPANY, case, on)
+
+    def test_t1_authorized_with_all_three_sources(self):
+        result = self.evaluate()
+        self.assertEqual(result["verdict"], "APTO")
+        self.assertEqual({e["docId"] for e in result["evidence"]},
+                         {"contrato-social.pdf", "procuracao.pdf", "minuta-400.pdf"})
+        self.assertEqual(result["gaps"], [])
+
+    def test_t2a_current_appointment_beats_ingestion_order(self):
+        docs = [record("alteracao.pdf"), *self.initial]
+        result = self.evaluate(docs)
+        self.assertEqual(result["verdict"], "PEDIR REVISÃO")
+        self.assertIn("administração vigente", result["conflicts"][0])
+        self.assertIn("alteracao.pdf", {e["docId"] for e in result["evidence"]})
+        self.assertEqual(self.evaluate(docs, on="2026-12-03")["verdict"], "APTO")
+
+    def test_t2b_limit_exceeded_and_inclusive_boundary(self):
+        result = self.evaluate([self.admin, self.proxy, record("minuta-600.pdf")], "CT-600")
+        self.assertEqual(result["verdict"], "BLOQUEAR")
+        self.assertIn("500.000,00", result["conflicts"][0])
+        self.draft["facts"][0]["amountCents"] = 50_000_000
+        self.assertEqual(self.evaluate()["verdict"], "APTO")
+
+    def test_t2c_missing_proxy_is_gap(self):
+        result = self.evaluate([*self.initial, record("minuta-sem.pdf")], "CT-SEM")
+        self.assertEqual(result["verdict"], "PEDIR REVISÃO")
+        self.assertEqual(result["conflicts"], [])
+        self.assertIn("Nenhuma procuração", result["gaps"][0])
+
+    def test_revoked_and_expired(self):
+        revocation = dict(self.proxy["facts"][0], kind="revocation", effectiveOn="2026-12-01")
+        result = self.evaluate([*self.initial, {"status": "ready", "facts": [revocation]}])
+        self.assertEqual(result["verdict"], "PEDIR REVISÃO")
+        self.assertIn("revogação", result["conflicts"][0])
+        self.assertIn("fora da vigência", self.evaluate(on="2027-01-01")["conflicts"][0])
+
+    def test_pending_document_never_approves(self):
+        self.assertEqual(self.evaluate([*self.initial, {"status": "pending"}])["verdict"], "PEDIR REVISÃO")
+
+    def test_conflicting_proxy_is_not_approved(self):
+        other = record("procuracao.pdf")
+        other["facts"][0]["limitCents"] = 12
+        self.assertIn("divergem", self.evaluate([other, *self.initial])["conflicts"][0])
+
+    def test_other_company_proxy_does_not_apply(self):
+        self.proxy["facts"][0]["company"] = "OUTRA"
+        self.assertIn("Nenhuma procuração", self.evaluate()["gaps"][0])
