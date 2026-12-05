@@ -75,7 +75,7 @@ npm run prepare:release
 npm run cdk -- deploy GovLexPoderesRelease
 read -rs GOVLEX_DEMO_KEY  # chave de demo com pelo menos 24 caracteres
 export GOVLEX_DEMO_KEY
-npm run cdk -- deploy GovLexPoderes --parameters DemoKey="$GOVLEX_DEMO_KEY"
+npm --silent run cdk -- deploy GovLexPoderes --parameters DemoKey="$GOVLEX_DEMO_KEY"
 # Use o output SiteUrl, ou ApiUrl sem o sufixo /api:
 python3 scripts/e2e.py "$SITE_URL"
 python3 scripts/e2e_dossier.py "$SITE_URL"

@@ -15,7 +15,7 @@ from pypdf import PdfReader
 
 from .dossier import DOCUMENT_KINDS, cases_for, cnpj, dossier_context, dossier_facts, public_qsa, report_pdf
 from .fixtures import BASELINE, CASES, COMPANY, DOCUMENTS, TODAY
-from .intelligence import classify, explain, extract, verified_facts
+from .intelligence import SCHEMAS, classify, explain, extract, verified_facts
 from .rules import evaluate
 
 LOG = logging.getLogger(__name__)
@@ -319,8 +319,9 @@ def safe_proposal(parsed):
     facts = parsed.get("facts")
     if not isinstance(facts, list) or len(facts) > 12 or len(json.dumps(facts)) > 32_000:
         facts = []
+    facts = [f for f in facts if isinstance(f, dict) and isinstance(f.get("kind"), str) and f["kind"] in SCHEMAS]
     return {"documentType": value if isinstance(value, str) and value in DOCUMENT_KINDS else "",
-            "company": company, "facts": [f for f in facts if isinstance(f, dict)]}
+            "company": company, "facts": facts}
 
 
 def response(service, method, path, headers, raw):

@@ -6,12 +6,17 @@ from unittest.mock import Mock
 from pypdf import PdfReader
 
 from backend.dossier import cnpj, dossier_context, dossier_facts, public_qsa, report_pdf
-from backend.service import Memory
+from backend.service import Memory, safe_proposal
 
 CNPJ = "33000167000101"
 
 
 class DossierTest(unittest.TestCase):
+    def test_invalid_model_kinds_do_not_enter_review_form(self):
+        facts = [{"kind": "constructor"}, {"kind": []}, {"kind": "draft", "signer": "Camila"}]
+        proposal = safe_proposal({"documentType": "minuta", "company": CNPJ, "facts": facts})
+        self.assertEqual(proposal["facts"], [facts[-1]])
+
     def test_review_binds_tenant_type_and_literal_text(self):
         excerpt = "Laura Alves assume a administração em 01/01/2026."
         item = dict(kind="appointment", company=CNPJ, page=1, excerpt=excerpt,
