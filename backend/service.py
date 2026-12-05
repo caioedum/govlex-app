@@ -1,7 +1,6 @@
 import base64
 import binascii
 import hashlib
-import hmac
 import io
 import json
 import logging
@@ -97,8 +96,8 @@ class Memory:
 
 
 class Service:
-    def __init__(self, store, model=None, access_key="", async_ingest=False):
-        self.store, self.model, self.access_key = store, model, access_key
+    def __init__(self, store, model=None, async_ingest=False):
+        self.store, self.model = store, model
         self.async_ingest = async_ingest
 
     def document(self, session, name, pdf, baseline=False, company=None):
@@ -203,9 +202,6 @@ class Service:
 
     def dispatch(self, method, path, headers, body):
         headers = {k.lower(): v for k, v in headers.items()}
-        if self.access_key and not hmac.compare_digest(
-                headers.get("x-demo-key", "").encode(), self.access_key.encode()):
-            return 401, {"error": "Informe a chave de acesso ao workspace."}
         parts = path.strip("/").split("/")
         if parts[:1] != ["api"]:
             return 404, {"error": "Rota inexistente."}

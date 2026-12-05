@@ -2,7 +2,6 @@ import argparse
 import base64
 import hashlib
 import json
-import os
 import time
 from pathlib import Path
 from urllib.error import HTTPError
@@ -10,11 +9,11 @@ from urllib.parse import urldefrag, urljoin
 from urllib.request import Request, urlopen
 
 
-def run(root, key, offline):
+def run(root, offline):
     root = root.rstrip("/")
 
     def call(path, body=None, role="analista"):
-        headers = {"content-type": "application/json", "x-demo-key": key, "x-demo-role": role}
+        headers = {"content-type": "application/json", "x-demo-role": role}
         req = Request(root + "/api" + path, data=json.dumps(body).encode() if body is not None else None,
                       headers=headers)
         with urlopen(req, timeout=35) as result:
@@ -30,8 +29,7 @@ def run(root, key, offline):
         for e in result["evidence"]:
             link, fragment = urldefrag(urljoin(root + "/", e["url"]))
             assert fragment == "page=2" and e["page"] == 2 and e["excerpt"] and e["collectedAt"]
-            headers = {"x-demo-key": key} if link.startswith(root + "/api/") else {}
-            with urlopen(Request(link, headers=headers), timeout=12) as pdf:
+            with urlopen(link, timeout=12) as pdf:
                 assert hashlib.sha256(pdf.read()).hexdigest() == e["sha256"]
         print(f"{label}: esperado={expected}; observado={result['verdict']}; fontes=" +
               ", ".join(f"{e['name']} p.{e['page']}" for e in result["evidence"]), flush=True)
@@ -78,4 +76,4 @@ if __name__ == "__main__":
     parser.add_argument("root", help="URL base do site ou do API Gateway, sem /api")
     parser.add_argument("--offline", action="store_true")
     args = parser.parse_args()
-    run(args.root, os.environ.get("GOVLEX_DEMO_KEY", ""), args.offline)
+    run(args.root, args.offline)

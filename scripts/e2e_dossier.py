@@ -3,7 +3,6 @@ import base64
 import hashlib
 import io
 import json
-import os
 import time
 from pathlib import Path
 from urllib.error import HTTPError
@@ -46,9 +45,9 @@ def pdf_for(title, clause, cnpj=DISPLAY_CNPJ):
     return data.getvalue()
 
 
-def run(root, key, offline=False):
+def run(root, offline=False):
     root = root.rstrip("/")
-    headers = {"content-type": "application/json", "x-demo-key": key, "x-demo-role": "analista"}
+    headers = {"content-type": "application/json", "x-demo-role": "analista"}
 
     def call(path, body=None, binary=False):
         raw = json.dumps(body).encode() if body is not None else None
@@ -155,6 +154,6 @@ if __name__ == "__main__":
         for name, (title, clause, _, _) in FILES.items():
             (args.write_pdfs / name).write_bytes(pdf_for(title, clause))
     elif args.url:
-        run(args.url, os.environ.get("GOVLEX_DEMO_KEY", ""), args.offline)
+        run(args.url, args.offline)
     else:
         parser.error("Forneça a URL ou --write-pdfs")

@@ -22,10 +22,6 @@ new s3.Bucket(release, 'ReleaseAssets', {
 const stack = new cdk.Stack(app, 'GovLexPoderes', {
   env, synthesizer: new cdk.CliCredentialsStackSynthesizer({ fileAssetsBucketName: assetBucket }),
 });
-const key = new cdk.CfnParameter(stack, 'DemoKey', {
-  type: 'String', noEcho: true, minLength: 24,
-  description: 'Chave compartilhada da demo (mínimo de 24 caracteres; não versionar).',
-});
 const model = new cdk.CfnParameter(stack, 'ModelId', {
   type: 'String', default: 'us.amazon.nova-pro-v1:0',
 });
@@ -48,7 +44,6 @@ const base = {
 };
 const apiFn = new lambda.Function(stack, 'ApiFunction', {
   ...base, handler: 'backend.cloud.api', timeout: cdk.Duration.seconds(28),
-  environment: { ...base.environment, DEMO_KEY: key.valueAsString },
 });
 const ingest = new lambda.Function(stack, 'IngestionFunction', {
   ...base, handler: 'backend.cloud.ingest', timeout: cdk.Duration.seconds(115),

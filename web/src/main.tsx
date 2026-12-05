@@ -30,10 +30,10 @@ const meta = {
   BLOQUEAR: { title: 'Minuta fora dos poderes', note: 'Os poderes documentados não autorizam o ato nas condições desta minuta.', tone: 'bad', Icon: CircleAlert },
 };
 
-async function api<T>(route: string, key: string, role: Role, body?: object): Promise<T> {
+async function api<T>(route: string, role: Role, body?: object): Promise<T> {
   const res = await fetch('/api' + route, {
     method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'x-demo-key': key, 'x-demo-role': role },
+    headers: { 'Content-Type': 'application/json', 'x-demo-role': role },
     body: body && JSON.stringify(body),
   });
   const result = await res.json();
@@ -54,8 +54,6 @@ const failure = (error: unknown) => error instanceof Error ? error.message : 'N�
 
 function App({ onBack }: { onBack: () => void }) {
   const [session, setSession] = useState<Session>();
-  const [key, setKey] = useState(() => sessionStorage.getItem('govlex-key') ?? '');
-  const [locked, setLocked] = useState(false);
   const [role, setRole] = useState<Role>('analista');
   const [caseId, setCaseId] = useState('CT-400');
   const [dateText, setDateText] = useState('05/12/2026');
@@ -73,18 +71,16 @@ function App({ onBack }: { onBack: () => void }) {
 
   function route(s: Session) { return '/sessions/' + s.id; }
 
-  async function check(s: Session, id: string, date: string, activeKey = key) {
-    const result = await api<Decision>(route(s) + '/check', activeKey, role, { caseId: id, date });
+  async function check(s: Session, id: string, date: string) {
+    const result = await api<Decision>(route(s) + '/check', role, { caseId: id, date });
     setDecision(result);
   }
 
-  async function start(activeKey: string) {
+  async function start() {
     setBusy('Preparando o caso');
     setError('');
     try {
-      const s = await api<Session>('/sessions', activeKey, role, {});
-      sessionStorage.setItem('govlex-key', activeKey);
-      setLocked(false);
+      const s = await api<Session>('/sessions', role, {});
       setSession(s);
       setCaseId('CT-400');
       setDateText(displayDate(s.date));
@@ -94,14 +90,13 @@ function App({ onBack }: { onBack: () => void }) {
       setAgent(undefined);
       setDocuments([]);
       setAudit([]);
-      await check(s, 'CT-400', s.date, activeKey);
+      await check(s, 'CT-400', s.date);
     } catch (e) {
       setError(failure(e));
-      setLocked((e as { status?: number }).status === 401);
     } finally { setBusy(''); }
   }
 
-  useEffect(() => { void start(key); }, []);
+  useEffect(() => { void start(); }, []);
 
   async function changeCase(id: string, date: string | undefined) {
     if (!session || !date) return;
@@ -124,8 +119,8 @@ function App({ onBack }: { onBack: () => void }) {
     if (next === 'Decisão') return;
     setBusy('Carregando');
     try {
-      if (next === 'Documentos') setDocuments(await api(route(session) + '/documents', key, role));
-      else setAudit(await api(route(session) + '/audit', key, role));
+      if (next === 'Documentos') setDocuments(await api(route(session) + '/documents', role));
+      else setAudit(await api(route(session) + '/audit', role));
     } catch (e) { setError(failure(e)); }
     finally { setBusy(''); }
   }
@@ -136,7 +131,7 @@ function App({ onBack }: { onBack: () => void }) {
     setError('');
     setAgent(undefined);
     try {
-      const result = await api<Explanation>(route(session) + '/agent', key, role, { caseId, date: on });
+      const result = await api<Explanation>(route(session) + '/agent', role, { caseId, date: on });
       setAgent(result);
       setDecision(result.context);
     } catch (e) { setError(failure(e)); }
@@ -151,12 +146,12 @@ function App({ onBack }: { onBack: () => void }) {
     setPrevious(decision?.verdict);
     setAgent(undefined);
     try {
-      const added = await api<DocumentRow>(route(session) + '/documents', key, role, { name: pdf.name, pdf: await base64(pdf) });
+      const added = await api<DocumentRow>(route(session) + '/documents', role, { name: pdf.name, pdf: await base64(pdf) });
       const deadline = Date.now() + 90_000;
       let status = added.status;
       while (status === 'pending' && Date.now() < deadline) {
         await new Promise(r => setTimeout(r, 1500));
-        const docs = await api<DocumentRow[]>(route(session) + '/documents', key, role);
+        const docs = await api<DocumentRow[]>(route(session) + '/documents', role);
         status = docs.find(d => d.docId === added.docId)?.status ?? 'pending';
       }
       setPanel('Decisão');
@@ -191,14 +186,10 @@ function App({ onBack }: { onBack: () => void }) {
       <main>
         <div className="eyebrow"><span /> GOVERNANÇA DE ASSINATURAS</div>
         <div className="hero"><div><h1>Quem pode assinar isto?</h1><p>Verifique os poderes de representação antes de enviar a minuta.</p></div>
-          <button className="button subtle reset" onClick={() => void start(key)} disabled={!session || !!busy}><RotateCcw size={15} /> Reiniciar demo</button>
+          <button className="button subtle reset" onClick={() => void start()} disabled={!session || !!busy}><RotateCcw size={15} /> Reiniciar demo</button>
         </div>
         {error && <div className="alert" role="alert"><CircleAlert size={17} />{error}</div>}
-        {locked && <form className="card unlock" onSubmit={e => { e.preventDefault(); void start(key); }}>
-          <label htmlFor="access">Chave da demonstração</label><input id="access" type="password" value={key} onChange={e => setKey(e.target.value)} required />
-          <button className="button primary" disabled={!!busy}>Acessar <ArrowRight size={16} /></button>
-        </form>}
-        {!locked && !session && !busy && <button className="button primary" onClick={() => void start(key)}>Tentar novamente</button>}
+        {!session && !busy && <button className="button primary" onClick={() => void start()}>Tentar novamente</button>}
         {session && <div className="casebar card">
           <span className="case-icon"><FileSignature size={20} /></span>
           <label><span>MINUTA EM ANÁLISE</span><select aria-label="Minuta em análise" value={caseId} disabled={!!busy || !on} onChange={e => void changeCase(e.target.value, on)}>

@@ -45,7 +45,7 @@ h2{margin:0;font-size:22px;letter-spacing:-.015em}
 .case-icon,.square{display:grid;place-items:center;width:36px;height:36px;background:var(--wash-neutral);color:var(--navy);border-radius:4px;flex:none}
 .layout{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,1fr);gap:15px}
 .decision-col,.evidence-col{display:flex;flex-direction:column;gap:15px;min-width:0}
-.layout article,.list,.unlock{padding:17px}
+.layout article,.list{padding:17px}
 .section-label{color:var(--muted);display:flex;align-items:center;gap:8px;font-size:10px;font-weight:800;letter-spacing:1.05px;margin-bottom:14px}
 .section-label span{color:var(--accent);background:#f8f4eb;padding:3px 5px;border-radius:3px}
 .outcome{--state:#275840;--wash:#edf4ef;--signal:#698b77;border-top:3px solid var(--signal)}
@@ -75,8 +75,6 @@ dd{margin:0;overflow-wrap:anywhere}
 .change-actions{display:flex;gap:7px;flex-wrap:wrap}
 .change small,.agent-model{display:block;color:var(--muted);font-size:10px;margin-top:8px;overflow-wrap:anywhere}
 .agent-text{border-left:2px solid var(--gold);padding-left:11px;white-space:pre-wrap}
-.unlock{display:flex;align-items:center;gap:12px;max-width:550px;flex-wrap:wrap}
-.unlock input{padding:6px;border:1px solid var(--line);border-radius:6px}
 .alert,.busy,.foot{display:flex;align-items:center;gap:8px;font-size:12px}
 .alert{background:#fff0eb;color:#882d20;padding:9px;border-radius:7px;margin-bottom:12px}
 .date-error{color:#882d20;font-size:12px}
@@ -103,7 +101,6 @@ dd{margin:0;overflow-wrap:anywhere}
 .product label{display:grid;gap:4px;font-size:12px;color:var(--ink);font-weight:750;min-width:0}
 .product input:not([type=file]),.product select,.product textarea{width:100%;border:1px solid #acb6c2;border-radius:4px;background:white;color:var(--ink);padding:8px 9px;font-size:13px;font-weight:450}
 .product textarea{resize:vertical}
-.key-entry{display:flex;gap:6px;align-items:end;max-width:300px;margin-bottom:14px}
 .dropzone{display:flex;flex-wrap:wrap;align-items:center;gap:10px;border:1px dashed #8c9bab;border-radius:4px;color:var(--navy);background:#f5f7f9;padding:13px;margin:13px 0}
 .dropzone.dragging{border-color:var(--navy);background:#e4ebf2}
 .dropzone p,.product .list-row p{font-size:11px}
