@@ -16,7 +16,7 @@ from pypdf import PdfReader
 
 from .dossier import DOCUMENT_KINDS, cases_for, cnpj, dossier_context, dossier_facts, public_qsa, report_pdf
 from .fixtures import BASELINE, CASES, COMPANY, DOCUMENTS, TODAY
-from .intelligence import EXTRACTION_LIMIT, SCHEMAS, classify, explain, extract, verified_facts
+from .intelligence import EXTRACTION_LIMIT, SCHEMAS, ExcerptPageMismatch, classify, explain, extract, verified_facts
 from .rules import evaluate
 
 LOG = logging.getLogger(__name__)
@@ -304,6 +304,8 @@ class Service:
                     facts = dossier_facts(body.get("facts"), self.store.load_pages(sid, doc),
                                           dict(source_of(doc), reviewer=reviewer, reviewedAt=reviewed),
                                           document_type, company)
+                except ExcerptPageMismatch as e:
+                    return 422, {"error": str(e), "factIndex": e.fact_index}
                 except (ValueError, KeyError, TypeError, AttributeError) as e:
                     return 422, {"error": str(e) if isinstance(e, ValueError) else "Preencha os campos obrigatórios."}
                 if not self.store.replace(sid, key, doc, dict(doc, status="ready", facts=facts,

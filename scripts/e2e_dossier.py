@@ -91,6 +91,7 @@ def run(root, key, offline=False):
             raise AssertionError("Trecho fora da página foi confirmado")
         except HTTPError as error:
             assert error.code == 422, error
+            assert json.load(error) == {"error": "Trecho não corresponde à página.", "factIndex": 0}
         approved = call(path, {"documentType": kind, "facts": [dict(fact, company=CNPJ, page=2, excerpt=excerpt)], "reviewer": REVIEWER})
         assert approved["status"] == "ready"
         print("Revisado:", name, "→", kind, "(p.2)", flush=True)

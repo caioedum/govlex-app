@@ -4,6 +4,8 @@ import ActDateInput, { displayDate } from './ActDateInput';
 
 type Source = { docId: string; name: string; page: number; excerpt: string; sha256: string; collectedAt: string; reviewer?: string; url: string };
 type Fact = { kind: string; company: string; page: number; excerpt: string; [key: string]: unknown };
+type ReviewData = { documentType: string; reviewer: string; facts: Fact[] };
+type FactError = { index: number; message: string };
 type Doc = { docId: string; name: string; status: 'pending' | 'review' | 'ready' | 'failed' | 'discarded'; documentType?: string; reviewer?: string };
 type Detail = Doc & { pages: string[]; url: string; warnings: string[]; proposal: { documentType?: string; company?: string; facts?: Fact[] }; facts: (Record<string, unknown> & { source: Source })[] };
 type Session = { id: string; label: string; company: string; cases: Record<string, string>; date: string };
@@ -36,7 +38,7 @@ async function request(route: string, key: string, body?: object) {
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
-    throw Object.assign(new Error(data.error ?? 'Não foi possível completar a operação.'), { status: res.status });
+    throw Object.assign(new Error(data.error ?? 'Não foi possível completar a operação.'), { status: res.status, factIndex: data.factIndex });
   }
   return res;
 }
@@ -75,7 +77,7 @@ function Evidence({ source }: { source: Source }) {
 
 function Review({ detail, company, busy, onClose, onSubmit }: {
   detail: Detail; company: string; busy: boolean; onClose: () => void;
-  onSubmit: (data: { documentType: string; reviewer: string; facts: Fact[] }) => void;
+  onSubmit: (data: ReviewData, onFactError: (error: FactError) => void) => void;
 }) {
   const [type, setType] = useState(detail.documentType || detail.proposal.documentType || '');
   const [reviewer, setReviewer] = useState(detail.reviewer || sessionStorage.getItem('govlex-reviewer') || '');
@@ -90,8 +92,10 @@ function Review({ detail, company, busy, onClose, onSubmit }: {
   const selected = facts[focus];
   const page = Math.max(1, Number(selected?.page) || 1);
   const [snippet, setSnippet] = useState('');
+  const [factError, setFactError] = useState<FactError>();
   function edit(i: number, key: string, value: unknown) {
     setFacts(current => current.map((f, index) => i === index ? { ...f, [key]: value } : f));
+    if (factError?.index === i && (key === 'page' || key === 'excerpt')) setFactError(undefined);
   }
   function fresh(kind: string): Fact { return { kind, company: detail.proposal.company || company, page, excerpt: '', caseId: 'sem-referencia' }; }
   function changeType(next: string) {
@@ -99,6 +103,7 @@ function Review({ detail, company, busy, onClose, onSubmit }: {
     setFacts(old => old.some(f => kinds[next]?.includes(f.kind))
       ? old.filter(f => kinds[next]?.includes(f.kind)) : next ? [fresh(kinds[next][0])] : []);
     setFocus(0);
+    setFactError(undefined);
   }
   return <section className="card review">
     <div className="section-head"><span className="square"><FileText size={18} /></span><div>
@@ -106,13 +111,19 @@ function Review({ detail, company, busy, onClose, onSubmit }: {
     </div><button className="button subtle right" type="button" onClick={onClose}>Fechar</button></div>
     {!confirmed && detail.warnings.map(w => <p className="review-warning" key={w}>{w}</p>)}
     <div className="review-grid">
-      <form onSubmit={e => { e.preventDefault(); onSubmit({ documentType: type, reviewer, facts }); }}>
+      <form onSubmit={e => {
+        e.preventDefault();
+        setFactError(undefined);
+        onSubmit({ documentType: type, reviewer, facts }, error => {
+          setFactError(error); setFocus(error.index); setSnippet('');
+        });
+      }}>
         <fieldset disabled={busy || confirmed}>
           <label>Tipo de documento<select value={type} required onChange={e => changeType(e.target.value)}>
             <option value="">Selecione</option>{Object.entries(types).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
           {facts.map((f, i) => <div className={focus === i ? 'review-fact selected' : 'review-fact'} key={i} onFocus={() => { if (focus !== i) setSnippet(''); setFocus(i); }}>
             <div className="section-label">FATO {String(i + 1).padStart(2, '0')}
-              {!confirmed && facts.length > 1 && <button type="button" className="button subtle right" onClick={() => { setFacts(list => list.filter((_, index) => index !== i)); setFocus(0); }}>Remover</button>}</div>
+              {!confirmed && facts.length > 1 && <button type="button" className="button subtle right" onClick={() => { setFacts(list => list.filter((_, index) => index !== i)); setFocus(0); setFactError(undefined); }}>Remover</button>}</div>
             {kinds[type]?.length > 1 && <label>Natureza<select value={f.kind} onChange={e => edit(i, 'kind', e.target.value)}>
               <option value="proxy">Outorga</option><option value="revocation">Revogação</option></select></label>}
             <label>CNPJ representado<input required value={f.company} onChange={e => edit(i, 'company', e.target.value)} /></label>
@@ -122,7 +133,9 @@ function Review({ detail, company, busy, onClose, onSubmit }: {
                     value={typeof f[key] === 'string' || typeof f[key] === 'number' ? String(f[key]) : ''}
                     onChange={e => edit(i, key, input === 'number' && e.target.value ? Number(e.target.value) : e.target.value)} />}</label>)}
             <label>Página da cláusula<input required type="number" min={1} max={detail.pages.length || 12} value={f.page} onChange={e => { setSnippet(''); edit(i, 'page', Number(e.target.value)); }} /></label>
-            <label>Trecho literal<textarea value={f.excerpt} required rows={3} onChange={e => edit(i, 'excerpt', e.target.value)} /></label>
+            <label>Trecho literal<textarea value={f.excerpt} required rows={3} onChange={e => edit(i, 'excerpt', e.target.value)}
+              aria-invalid={factError?.index === i || undefined} aria-describedby={factError?.index === i ? 'review-excerpt-error' : undefined} /></label>
+            {factError?.index === i && <div className="alert" id="review-excerpt-error" role="alert"><CircleAlert size={15} /> {factError.message}</div>}
           </div>)}
           {!confirmed && type && type !== 'minuta' && <button type="button" className="button subtle" onClick={() => { setFocus(facts.length); setFacts([...facts, fresh(kinds[type][0])]); }}><Plus size={15} /> Adicionar fato</button>}
           {!confirmed && type === 'minuta' && !facts.length && <button type="button" className="button subtle" onClick={() => setFacts([fresh('draft')])}><Plus size={15} /> Adicionar fato</button>}
@@ -248,7 +261,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
       await refresh(session, caseId, date);
     });
   }
-  function confirm(data: { documentType: string; reviewer: string; facts: Fact[] }) {
+  function confirm(data: ReviewData, onFactError: (error: FactError) => void) {
     if (!session || !detail) return;
     void action('Confirmando e reavaliando', async () => {
       const facts = data.facts.map(f => ({
@@ -256,7 +269,14 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
         ...Object.fromEntries(fields[f.kind].filter(([k, , input]) => input === 'list' && Array.isArray(f[k]))
           .map(([k]) => [k, (f[k] as string[]).map(s => s.trim()).filter(Boolean)])),
       }));
-      await json(route(session.id) + '/documents/' + detail.docId, key, { ...data, facts });
+      try {
+        await json(route(session.id) + '/documents/' + detail.docId, key, { ...data, facts });
+      } catch (e) {
+        const { status, factIndex } = e as { status?: number; factIndex?: number };
+        if (status !== 422 || factIndex === undefined || !Number.isInteger(factIndex) || !facts[factIndex]) throw e;
+        onFactError({ index: factIndex, message: errorText(e) });
+        return;
+      }
       sessionStorage.setItem('govlex-reviewer', data.reviewer); setEmitter(data.reviewer); setDetail(undefined);
       await refresh(session, caseId, date);
     });

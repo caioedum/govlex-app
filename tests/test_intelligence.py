@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from backend.intelligence import explain, verified_facts
+from backend.intelligence import ExcerptPageMismatch, explain, verified_facts
 
 
 class IntelligenceTest(unittest.TestCase):
@@ -13,6 +13,9 @@ class IntelligenceTest(unittest.TestCase):
             verified_facts([item], ["Capa", "Raul Menezes assume a administração."], {"docId": "pdf"})
         sources = verified_facts([item], ["Capa", item["excerpt"]], {"docId": "pdf"})
         self.assertEqual(sources[0]["source"], {"docId": "pdf", "page": 2, "excerpt": item["excerpt"]})
+        with self.assertRaises(ExcerptPageMismatch) as error:
+            verified_facts([item, dict(item, page=1)], ["Capa", item["excerpt"]], {"docId": "pdf"})
+        self.assertEqual(error.exception.fact_index, 1)
 
     def test_context_is_only_retrieved_during_tool_call(self):
         client = Mock()

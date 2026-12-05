@@ -17,18 +17,24 @@ def normalized(value):
     return " ".join(value.split())
 
 
+class ExcerptPageMismatch(ValueError):
+    def __init__(self, fact_index):
+        super().__init__("Trecho não corresponde à página.")
+        self.fact_index = fact_index
+
+
 def verified_facts(raw, pages, source):
     if not isinstance(raw, list) or not raw or len(raw) > 30:
         raise ValueError("Não há fatos verificáveis.")
     facts = []
-    for item in raw:
+    for index, item in enumerate(raw):
         fields = SCHEMAS[item["kind"]]
         page = item["page"]
         excerpt = normalized(item["excerpt"])
         if type(page) is not int or not 1 <= page <= len(pages) or len(excerpt) < 20:
             raise ValueError("Referência inválida.")
         if excerpt not in normalized(pages[page - 1]):
-            raise ValueError("Trecho não corresponde à página.")
+            raise ExcerptPageMismatch(index)
         fact = {"kind": item["kind"], "company": item["company"]}
         if not isinstance(fact["company"], str) or not fact["company"].strip():
             raise ValueError("ID empresarial ausente.")
