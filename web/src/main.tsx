@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import './style.css';
 import Dossier from './Dossier';
+import ActDateInput from './ActDateInput';
 
 type Role = 'analista' | 'gestor';
 type Source = { docId: string; name: string; sha256: string; collectedAt: string; page: number; excerpt: string; url: string };
@@ -201,7 +202,7 @@ function App({ onBack }: { onBack: () => void }) {
           <label><span>MINUTA EM ANÁLISE</span><select aria-label="Minuta em análise" value={caseId} disabled={!!busy} onChange={e => void changeCase(e.target.value, on)}>
             {Object.entries(session.cases).map(([id, name]) => <option key={id} value={id}>{id} · {name}</option>)}
           </select></label>
-          <label className="case-date"><span>DATA DO ATO</span><input aria-label="Data do ato" type="date" value={on} disabled={!!busy} onChange={e => void changeCase(caseId, e.target.value)} /></label>
+          <label className="case-date"><span>DATA DO ATO</span><ActDateInput value={on} disabled={!!busy} onChange={date => void changeCase(caseId, date)} /></label>
           <div className="case-amount"><span>VALOR DA MINUTA</span><strong>{decision?.draft ? money.format(decision.draft.amountCents / 100) : '—'}</strong></div>
         </div>}
         {busy && <div className="busy" role="status"><LoaderCircle size={16} />{busy}…</div>}

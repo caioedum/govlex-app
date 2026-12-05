@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Building2, Check, CircleAlert, FileText, History, Layers3, Plus, ShieldCheck, Sparkles, Upload } from 'lucide-react';
+import ActDateInput, { displayDate } from './ActDateInput';
 
 type Source = { docId: string; name: string; page: number; excerpt: string; sha256: string; collectedAt: string; reviewer?: string; url: string };
 type Fact = { kind: string; company: string; page: number; excerpt: string; [key: string]: unknown };
@@ -23,7 +24,6 @@ const fields: Record<string, [string, string, string][]> = {
   revocation: [['proxyId', 'Identificador da procuração revogada', 'text'], ['effectiveOn', 'Revogação vigente desde', 'date']],
 };
 const statusLabel = { pending: 'Processando PDF', review: 'Aguardando revisão', ready: 'Confirmado', failed: 'Extração inconclusiva', discarded: 'Descartado' };
-const displayDate = (value: string) => value.split('-').reverse().join('/');
 const errorText = (e: unknown) => e instanceof Error ? e.message : 'Não foi possível concluir a operação.';
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -343,7 +343,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
         <section className="card product-card verification"><div className="section-label"><ShieldCheck size={15} /> VERIFICAÇÃO DO ATO</div>
           <div className="controls"><label>Minuta confirmada<select disabled={!Object.keys(session.cases).length || !!busy} value={caseId} onChange={e => check(e.target.value, date)}>
             {!caseId && <option value="">Confirme uma minuta primeiro</option>}{Object.entries(session.cases).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select></label>
-            <label>Data do ato<input type="date" disabled={!!busy || !caseId} value={date} onChange={e => check(caseId, e.target.value)} /></label>
+            <label>Data do ato<ActDateInput disabled={!!busy || !caseId} value={date} onChange={on => check(caseId, on)} /></label>
             <button className="button subtle" disabled={!caseId || !!busy} onClick={() => check(caseId, date)}>Reavaliar</button>
           </div>
           {decision && <div className="layout verify-grid"><div><div className={`outcome badge-${decision.verdict === 'APTO' ? 'good' : decision.verdict === 'BLOQUEAR' ? 'bad' : 'warn'}`}>
