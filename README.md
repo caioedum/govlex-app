@@ -8,7 +8,7 @@
 
 Empresa, pessoas, valores e documentos são **simulados**. Comece com CT-400, consulte o assistente e abra a procuração na página 2. Troque o perfil para **Gestor**, baixe e envie `alteracao.pdf` na seção **Teste de mudança**; a minuta é reavaliada, sem trocar de caso. Use **Auditoria** para mostrar consultas e upload, ou **Reiniciar demo** para criar uma sessão limpa.
 
-| Teste | Entrada | Esperado | Observado na API local com Bedrock real | Fonte verificável |
+| Teste | Entrada | Esperado | Observado na API local e no API Gateway com Bedrock real | Fonte verificável |
 | --- | --- | --- | --- | --- |
 | T1 | CT-400, Helena, R$ 400 mil; P-017 cobre R$ 500 mil; Raul vigente | APTO | APTO | `minuta-400.pdf`, `procuracao.pdf` e `contrato-social.pdf`, p. 2 |
 | T2a | Mesmo caso; upload de alteração que substitui Raul em 04/12/2026 | PEDIR REVISÃO, conflito de vigência | PEDIR REVISÃO | `alteracao.pdf`, p. 2, junto às fontes de T1 |
@@ -73,4 +73,4 @@ python3 scripts/e2e.py "$SITE_URL"
 
 - **Política demonstrativa:** ex-administrador pede revisão, não implica revogação automática. Assinaturas conjuntas, poderes implícitos, cadeias de substabelecimento e completude do acervo não são comprovados pelo protótipo.
 - A extração verifica a origem literal do trecho, não prova que sua interpretação pelo modelo está correta. A IA pode errar ao explicar; abra as fontes antes de agir.
-- Escopo fixo da Aurora fictícia e três minutas; não é integração com registro público nem parecer jurídico. O OCR na AWS é opcional e não faz parte da prova E2E local.
+- Escopo fixo da Aurora fictícia e três minutas; não é integração com registro público nem parecer jurídico. O OCR na AWS é opcional e não faz parte da prova E2E, que usa PDFs com texto.
