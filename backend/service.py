@@ -241,7 +241,7 @@ class Service:
         if target == ["documents"] and method == "POST":
             if not company and headers.get("x-demo-role") != "gestor":
                 return 403, {"error": "A inclusão de documentos é reservada ao perfil Gestor da demo."}
-            if len(self.store.list(sid, "doc#")) >= 12:
+            if sum(d["status"] != "discarded" for d in self.store.list(sid, "doc#")) >= 12:
                 return 409, {"error": "Limite de 12 documentos por dossiê."}
             name = body.get("name")
             payload = body.get("pdf")
@@ -258,6 +258,27 @@ class Service:
             doc = self.document(sid, name, raw, company=company)
             self.audit(sid, "PDF recebido", name=name, docId=doc["docId"])
             return 202, dict(source_of(doc), status=doc["status"])
+        if (company and len(target) == 3 and target[0] == "documents" and ID.fullmatch(target[1])
+                and target[2] == "discard" and method == "POST"):
+            key = "doc#" + target[1]
+            doc = self.store.get(sid, key)
+            if not doc:
+                return 404, {"error": "Documento não localizado."}
+            if doc["status"] not in ("pending", "review", "failed"):
+                return 409, {"error": "Apenas documentos não confirmados podem ser descartados."}
+            reason = body.get("reason")
+            if not isinstance(reason, str) or not 3 <= len(reason.strip()) <= 200 or not reason.strip().isprintable():
+                return 422, {"error": "Informe um motivo de 3 a 200 caracteres."}
+            try:
+                reviewer = reviewer_name(body.get("reviewer"))
+            except ValueError as e:
+                return 422, {"error": str(e)}
+            discarded = dict(source_of(doc), status="discarded", facts=[], reviewer=reviewer)
+            if not self.store.replace(sid, key, doc, discarded):
+                return 409, {"error": "O documento mudou. Atualize antes de descartar."}
+            self.audit(sid, "Documento descartado", name=doc["name"], docId=doc["docId"],
+                       reviewer=reviewer, reason=reason.strip())
+            return 200, {"status": "discarded"}
         if company and len(target) == 2 and target[0] == "documents" and ID.fullmatch(target[1]):
             key = "doc#" + target[1]
             doc = self.store.get(sid, key)
@@ -330,7 +351,7 @@ class Service:
             return 200, dict(agent, context=context)
         if len(target) == 2 and target[0] == "pdf" and method == "GET":
             doc = self.store.get(sid, "doc#" + target[1])
-            if doc:
+            if doc and doc["status"] != "discarded":
                 return 200, self.store.pdf(sid, doc)
         return 404, {"error": "Rota inexistente."}
 

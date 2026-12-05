@@ -3,7 +3,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Building2, Check,
 
 type Source = { docId: string; name: string; page: number; excerpt: string; sha256: string; collectedAt: string; reviewer?: string; url: string };
 type Fact = { kind: string; company: string; page: number; excerpt: string; [key: string]: unknown };
-type Doc = { docId: string; name: string; status: 'pending' | 'review' | 'ready' | 'failed'; documentType?: string; reviewer?: string };
+type Doc = { docId: string; name: string; status: 'pending' | 'review' | 'ready' | 'failed' | 'discarded'; documentType?: string; reviewer?: string };
 type Detail = Doc & { pages: string[]; url: string; warnings: string[]; proposal: { documentType?: string; company?: string; facts?: Fact[] }; facts: (Record<string, unknown> & { source: Source })[] };
 type Session = { id: string; label: string; company: string; cases: Record<string, string>; date: string };
 type Registry = { name: string; status: 'available' | 'unavailable'; url: string; collectedAt: string; admins: string[]; sha256?: string };
@@ -13,7 +13,7 @@ type Decision = {
   evidence: Source[]; publicRegistry: Registry;
   timeline: { date: string; type: string; label: string; source?: Source }[];
 };
-type Audit = { at: string; action: string; name?: string; reviewer?: string };
+type Audit = { at: string; action: string; name?: string; reviewer?: string; reason?: string };
 const types: Record<string, string> = { contrato_social: 'Contrato social', alteracao: 'Alteração societária', procuracao: 'Procuração ou revogação', minuta: 'Minuta' };
 const kinds: Record<string, string[]> = { contrato_social: ['appointment'], alteracao: ['appointment'], procuracao: ['proxy', 'revocation'], minuta: ['draft'] };
 const fields: Record<string, [string, string, string][]> = {
@@ -22,7 +22,7 @@ const fields: Record<string, [string, string, string][]> = {
   draft: [['signer', 'Signatário', 'text'], ['act', 'Tipo de ato', 'text'], ['amountCents', 'Valor da minuta (em centavos)', 'number']],
   revocation: [['proxyId', 'Identificador da procuração revogada', 'text'], ['effectiveOn', 'Revogação vigente desde', 'date']],
 };
-const statusLabel = { pending: 'Processando PDF', review: 'Aguardando revisão', ready: 'Confirmado', failed: 'Extração inconclusiva' };
+const statusLabel = { pending: 'Processando PDF', review: 'Aguardando revisão', ready: 'Confirmado', failed: 'Extração inconclusiva', discarded: 'Descartado' };
 const displayDate = (value: string) => value.split('-').reverse().join('/');
 const errorText = (e: unknown) => e instanceof Error ? e.message : 'Não foi possível concluir a operação.';
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -154,6 +154,8 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
   const [session, setSession] = useState<Session>();
   const [documents, setDocuments] = useState<Doc[]>([]);
   const [detail, setDetail] = useState<Detail>();
+  const [discarding, setDiscarding] = useState<Doc>();
+  const [discardReason, setDiscardReason] = useState('');
   const [decision, setDecision] = useState<Decision>();
   const [registry, setRegistry] = useState<Registry>();
   const [audit, setAudit] = useState<Audit[]>();
@@ -214,7 +216,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
     const batch = [...files];
     void action('Recebendo e classificando PDFs', async () => {
       if (batch.some(f => !f.name.toLowerCase().endsWith('.pdf') || f.size > 2 * 1024 * 1024)) throw new Error('Envie somente PDFs de até 2 MB.');
-      if (documents.length + batch.length > 12) throw new Error('O dossiê aceita até 12 PDFs.');
+      if (documents.filter(d => d.status !== 'discarded').length + batch.length > 12) throw new Error('O dossiê aceita até 12 PDFs ativos.');
       const path = route(session.id) + '/documents';
       // Sequential upload prevents hitting the API burst limit with a large selection.
       setDetail(undefined);
@@ -233,7 +235,18 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
   }
   function open(doc: Doc) {
     if (!session) return;
+    setDiscarding(undefined);
     void action('Carregando fonte', async () => setDetail(await json<Detail>(route(session.id) + '/documents/' + doc.docId, key)));
+  }
+  function discard() {
+    if (!session || !discarding) return;
+    void action('Descartando e reavaliando', async () => {
+      await json(route(session.id) + '/documents/' + discarding.docId + '/discard', key, {
+        reason: discardReason, reviewer: emitter,
+      });
+      sessionStorage.setItem('govlex-reviewer', emitter); setDiscarding(undefined);
+      await refresh(session, caseId, date);
+    });
   }
   function confirm(data: { documentType: string; reviewer: string; facts: Fact[] }) {
     if (!session || !detail) return;
@@ -267,7 +280,7 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
   function reset() {
     sessionStorage.removeItem('govlex-dossier');
     setSession(undefined); setDocuments([]); setDetail(undefined); setDecision(undefined); setRegistry(undefined);
-    setAudit(undefined); setCase(''); setDate(''); setLabel(''); setCompany(''); setError('');
+    setAudit(undefined); setDiscarding(undefined); setCase(''); setDate(''); setLabel(''); setCompany(''); setError('');
   }
   function ask() {
     if (!session) return;
@@ -307,13 +320,23 @@ export default function Dossier({ onExample }: { onExample: () => void }) {
             </div>
             {documents.map(d => <div className="list-row" key={d.docId}><FileText size={17} /><div><strong>{d.name}</strong>
               <p>{d.documentType ? types[d.documentType] + ' · ' : ''}{statusLabel[d.status]}</p></div>
-              <button className="button subtle right" disabled={!!busy || !['review','ready'].includes(d.status)} onClick={() => open(d)}>{d.status === 'ready' ? 'Ver fatos' : 'Revisar'}</button></div>)}
+              {['review', 'ready'].includes(d.status) && <button className="button subtle right" disabled={!!busy} onClick={() => open(d)}>{d.status === 'ready' ? 'Ver fatos' : 'Revisar'}</button>}
+              {['pending', 'review', 'failed'].includes(d.status) && <button className="button subtle" disabled={!!busy}
+                onClick={() => { setDetail(undefined); setDiscardReason(''); setDiscarding(d); }}>Descartar</button>}</div>)}
+            {discarding && <form className="report-form" onSubmit={e => { e.preventDefault(); discard(); }}>
+              <h3>Descartar {discarding.name}</h3>
+              <p>O documento sai da avaliação. O descarte fica na auditoria.</p>
+              <label>Motivo<input required minLength={3} maxLength={200} value={discardReason} onChange={e => setDiscardReason(e.target.value)} /></label>
+              <label>Nome do responsável<input required minLength={2} maxLength={100} value={emitter} onChange={e => setEmitter(e.target.value)} /></label>
+              <div className="change-actions"><button className="button primary" disabled={!!busy}>Confirmar descarte</button>
+                <button className="button subtle" type="button" disabled={!!busy} onClick={() => setDiscarding(undefined)}>Cancelar</button></div>
+            </form>}
             {!documents.length && <p className="support">Nenhum documento anexado. Os fatos só entram no motor após revisão humana.</p>}
           </section>
           <div className="evidence-col"><RegistryCard registry={registry} />
             <section className="card product-card"><div className="section-label"><History size={15} /> TRILHA DE AUDITORIA</div>
               <button className="button subtle" disabled={!!busy} onClick={() => void action('Consultando auditoria', async () => setAudit(await json(route(session.id) + '/audit', key)))}>Ver atividades</button>
-              {audit?.map((a, i) => <div className="list-row" key={i}><div><strong>{a.action}</strong><p>{a.name ?? ''} {a.reviewer ?? ''}</p></div><span>{new Date(a.at).toLocaleString('pt-BR')}</span></div>)}
+              {audit?.map((a, i) => <div className="list-row" key={i}><div><strong>{a.action}</strong><p>{a.name ?? ''} {a.reviewer ?? ''} {a.reason ?? ''}</p></div><span>{new Date(a.at).toLocaleString('pt-BR')}</span></div>)}
             </section></div>
         </div>
         {detail && <Review key={detail.docId} detail={detail} company={session.company} busy={!!busy} onClose={() => setDetail(undefined)} onSubmit={confirm} />}

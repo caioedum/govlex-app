@@ -38,6 +38,23 @@ class DossierTest(unittest.TestCase):
         self.assertEqual(store.get("sessão", "doc#test"), confirmed)
         self.assertEqual(len(store.list("sessão", "audit#")), 1)
 
+    def test_discard_removes_unconfirmed_document_from_workspace(self):
+        store = Memory()
+        app = Service(store)
+        session, doc_id = "1" * 32, "2" * 32
+        store.put(session, "session", {"company": CNPJ})
+        store.put(session, "doc#" + doc_id, {
+            "docId": doc_id, "name": "empresa-errada.pdf", "sha256": "a" * 64,
+            "collectedAt": "2026-12-05", "status": "review", "facts": [],
+        })
+        path = f"/api/sessions/{session}/documents/{doc_id}/discard"
+        self.assertEqual(app.dispatch("POST", path, {}, {"reviewer": "Laura", "reason": "Outra empresa"}),
+                         (200, {"status": "discarded"}))
+        audit = store.list(session, "audit#")[0]
+        self.assertEqual((audit["action"], audit["reviewer"], audit["reason"]),
+                         ("Documento descartado", "Laura", "Outra empresa"))
+        self.assertEqual(app.dispatch("GET", f"/api/sessions/{session}/pdf/{doc_id}", {}, {})[0], 404)
+
     def test_invalid_model_kinds_do_not_enter_review_form(self):
         facts = [{"kind": "constructor"}, {"kind": []}, {"kind": "draft", "signer": "Camila"}]
         proposal = safe_proposal({"documentType": "minuta", "company": CNPJ, "facts": facts})

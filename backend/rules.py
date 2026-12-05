@@ -47,7 +47,7 @@ def evaluate(documents, company, case_id, on):
         result.update(verdict=verdict, evidence=list(evidence.values()))
         return result
 
-    if any(doc["status"] != "ready" for doc in documents):
+    if any(doc["status"] not in ("ready", "discarded") for doc in documents):
         gaps.append("Há documentos em processamento ou com extração inconclusiva.")
 
     drafts = [f for f in facts if f["kind"] == "draft" and f["caseId"] == case_id]

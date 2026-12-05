@@ -29,12 +29,12 @@ FILES = {
 }
 
 
-def pdf_for(title, clause):
+def pdf_for(title, clause, cnpj=DISPLAY_CNPJ):
     data = io.BytesIO()
     pdf = Canvas(data, invariant=True)
     for page in (1, 2):
         pdf.drawString(48, 780, title + " - DOCUMENTO SINTÉTICO PARA TESTE")
-        pdf.drawString(48, 752, "Horizonte Laboratórios Fictícios Ltda. - CNPJ " + DISPLAY_CNPJ)
+        pdf.drawString(48, 752, "Horizonte Laboratórios Fictícios Ltda. - CNPJ " + cnpj)
         if page == 2:
             words = clause.split()
             split = 12 if len(words) > 12 else len(words)
@@ -104,6 +104,21 @@ def run(root, key, offline=False):
     before = call(sid + "/check", query)
     assert before["verdict"] == "APTO", before
     assert {t["type"] for t in before["timeline"]} == {"administração", "procuração", "ato"}
+    foreign = pdf_for("Contrato social de outra empresa", "Outra pessoa assume a administração.", "99.999.999/9999-62")
+    wrong = call(sid + "/documents", {"name": "empresa-errada.pdf", "pdf": base64.b64encode(foreign).decode()})
+    assert call(sid + "/check", query)["verdict"] == "PEDIR REVISÃO"
+    discard_path = sid + "/documents/" + wrong["docId"] + "/discard"
+    payload = {"reason": "Documento de outra empresa", "reviewer": REVIEWER}
+    try:
+        discarded = call(discard_path, payload)
+    except HTTPError as error:
+        assert error.code == 409, error
+        discarded = call(discard_path, payload)
+    assert discarded["status"] == "discarded"
+    assert call(sid + "/check", query)["verdict"] == "APTO"
+    assert any(a["action"] == "Documento descartado" and a["reason"] == payload["reason"]
+               for a in call(sid + "/audit"))
+    print("Descarte: documento de outra empresa removido da decisão com motivo e responsável registrados.", flush=True)
     docs = upload(["alteracao-nova.pdf"])
     pending = call(sid + "/check", query)
     assert pending["verdict"] == "PEDIR REVISÃO" and pending["gaps"] and not pending["conflicts"], pending

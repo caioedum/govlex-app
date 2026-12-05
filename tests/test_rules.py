@@ -59,6 +59,11 @@ class RulesTest(unittest.TestCase):
     def test_pending_document_never_approves(self):
         self.assertEqual(self.evaluate([*self.initial, {"status": "pending"}])["verdict"], "PEDIR REVISÃO")
 
+    def test_discarded_document_does_not_block_valid_evidence(self):
+        result = self.evaluate([*self.initial, {"status": "discarded", "facts": []}])
+        self.assertEqual(result["verdict"], "APTO")
+        self.assertEqual(result["gaps"], [])
+
     def test_revocation_matches_whitespace_in_historical_proxy_ids(self):
         self.proxy["facts"][0]["proxyId"] = "P-   017 "
         revocation = dict(self.proxy["facts"][0], kind="revocation", proxyId=" P- 017", effectiveOn="2026-12-01")
